@@ -1,0 +1,123 @@
+import path from 'node:path';
+import { readFirstCommits } from './first-commits.mjs';
+import { isDirectory } from './fs-utils.mjs';
+import { readGitRepo } from './git.mjs';
+import { normalizePath, normalizeRemote, pathsEqual, uniqueValues } from './normalize.mjs';
+
+/**
+ * @typedef {'ok' | 'no-git' | 'no-commits' | 'shallow' | 'unavailable' | 'not-read'} FirstCommitState
+ *
+ * @typedef {object} Project
+ * @property {string} cwd
+ * @property {boolean} isGit
+ * @property {boolean} gitMissing
+ * @property {string} root            main repository root for git, the folder itself otherwise
+ * @property {string | null} toplevel root of the current working tree
+ * @property {boolean} isShallow
+ * @property {boolean} hasCommits
+ * @property {string} path            normalized root, the path signal
+ * @property {string[]} remotes       normalized origin, or every remote when there is no origin
+ * @property {import('./git.mjs').RemoteUrl[]} remoteUrls
+ * @property {string | null} legacySdsDir SDS kept inside the repository, the older layout
+ * @property {FirstCommitState} firstCommitState
+ * @property {string[]} firstCommits
+ * @property {string[]} warnings
+ *
+ * @typedef {{ firstCommits: string[], remotes: string[], paths: string[] }} Signals
+ */
+
+/** @param {import('./git.mjs').RemoteUrl[]} remoteUrls */
+const selectSignalRemotes = (remoteUrls) => {
+  const originUrls = remoteUrls.filter((remote) => remote.name === 'origin');
+  const chosenUrls = originUrls.length > 0 ? originUrls : remoteUrls;
+  return uniqueValues(chosenUrls.map((remote) => normalizeRemote(remote.url)).filter((remote) => remote !== null));
+};
+
+/**
+ * `.claude/sds/` in the working tree root or the main repository root, unless it is the global SDS folder itself
+ * (a home folder kept in git).
+ * @param {import('./git.mjs').GitRepo} repo
+ * @param {import('./locations.mjs').Locations} locations
+ */
+const findLegacySdsDir = (repo, locations) => {
+  const candidates = [repo.toplevel, repo.mainRoot]
+    .map((root) => path.join(root, '.claude', 'sds'))
+    .filter((candidate) => isDirectory(candidate) && !pathsEqual(candidate, locations.sdsRoot));
+  return candidates[0] ?? null;
+};
+
+/**
+ * @param {import('./git.mjs').GitRepo} repo
+ * @param {{ locations: import('./locations.mjs').Locations, now: Date, firstCommitTimeoutMs: number | null }} options
+ * @returns {{ firstCommitState: FirstCommitState, firstCommits: string[], warnings: string[] }}
+ */
+const readRepoFirstCommits = (repo, { locations, now, firstCommitTimeoutMs }) => {
+  if (repo.head === null) return { firstCommitState: 'no-commits', firstCommits: [], warnings: [] };
+  if (repo.isShallow) return { firstCommitState: 'shallow', firstCommits: [], warnings: [] };
+  if (firstCommitTimeoutMs === null) return { firstCommitState: 'not-read', firstCommits: [], warnings: [] };
+  const read = readFirstCommits({
+    repo: { ...repo, head: repo.head },
+    cachePath: locations.cachePath,
+    timeoutMs: firstCommitTimeoutMs,
+    now,
+  });
+  if (!read.ok) {
+    const problem = read.timedOut ? 'reading the first commits took too long' : `git rev-list failed: ${read.error}`;
+    return { firstCommitState: 'unavailable', firstCommits: [], warnings: [problem] };
+  }
+  return { firstCommitState: 'ok', firstCommits: read.firstCommits, warnings: read.cacheWarning ? [read.cacheWarning] : [] };
+};
+
+/**
+ * Everything the plugin knows about the folder a command or session runs in.
+ * @param {{ cwd: string, locations: import('./locations.mjs').Locations, now: Date, firstCommitTimeoutMs?: number | null }} input
+ * @returns {Project}
+ */
+export const readProject = ({ cwd, locations, now, firstCommitTimeoutMs = null }) => {
+  const absoluteCwd = path.resolve(cwd);
+  const repo = readGitRepo(absoluteCwd);
+  if (!repo.isGit) {
+    return {
+      cwd: absoluteCwd,
+      isGit: false,
+      gitMissing: repo.gitMissing,
+      root: absoluteCwd,
+      toplevel: null,
+      isShallow: false,
+      hasCommits: false,
+      path: normalizePath(absoluteCwd),
+      remotes: [],
+      remoteUrls: [],
+      legacySdsDir: null,
+      firstCommitState: 'no-git',
+      firstCommits: [],
+      warnings: repo.gitMissing ? ['git is not available, so the folder is recognised by its path only'] : [],
+    };
+  }
+  const firstCommitRead = readRepoFirstCommits(repo, { locations, now, firstCommitTimeoutMs });
+  return {
+    cwd: absoluteCwd,
+    isGit: true,
+    gitMissing: false,
+    root: repo.mainRoot,
+    toplevel: repo.toplevel,
+    isShallow: repo.isShallow,
+    hasCommits: repo.head !== null,
+    path: normalizePath(repo.mainRoot),
+    remotes: selectSignalRemotes(repo.remotes),
+    remoteUrls: repo.remotes,
+    legacySdsDir: findLegacySdsDir(repo, locations),
+    ...firstCommitRead,
+  };
+};
+
+/**
+ * Signals to record for a project: first commits only from a full clone.
+ * @param {Project} project
+ * @returns {Signals}
+ */
+export const signalsOf = (project) => ({
+  firstCommits: project.firstCommitState === 'ok' ? project.firstCommits : [],
+  remotes: project.remotes,
+  paths: [project.path],
+});

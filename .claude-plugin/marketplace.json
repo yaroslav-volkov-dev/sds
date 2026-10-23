@@ -1,0 +1,14 @@
+{
+  "name": "sds",
+  "owner": {
+    "name": "Yaroslav Volkov"
+  },
+  "description": "SDS (Solo Dev System): per-project working records kept outside the repository, found by Claude Code at the start of every session.",
+  "plugins": [
+    {
+      "name": "sds",
+      "source": "./plugins/sds",
+      "description": "Finds the SDS of the project a session is opened in, tells Claude where it is, keeps auto memory per project and delivers the SDS rules."
+    }
+  ]
+}

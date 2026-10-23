@@ -1,0 +1,159 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { SdsError } from '../errors.mjs';
+import { isDirectory } from '../fs-utils.mjs';
+import { memoryTargetOf } from '../locations.mjs';
+import { describeMemoryLink, ensureMemoryLink, resolveMemoryLocation } from '../memory-link.mjs';
+import { pathsEqual } from '../normalize.mjs';
+import { readProject, signalsOf } from '../project.mjs';
+import {
+  createProjectEntry,
+  detachLocationSignals,
+  findProjectEntry,
+  mergeSignals,
+  saveRegistry,
+  withProjectEntry,
+} from '../registry.mjs';
+
+/** Commands run by Claude or the owner may take their time on a huge repository; the hook may not. */
+export const CLI_FIRST_COMMIT_TIMEOUT_MS = 120_000;
+export const HOOK_FIRST_COMMIT_TIMEOUT_MS = 3_000;
+
+/**
+ * @typedef {object} CommandOptions
+ * @property {string} [cwd]
+ * @property {boolean} [json]
+ * @property {boolean} [new]
+ * @property {string} [key]
+ *
+ * @typedef {object} CommandContext
+ * @property {import('../locations.mjs').Locations} locations
+ * @property {string} cwd
+ * @property {boolean} cwdGiven
+ * @property {CommandOptions} options
+ * @property {string[]} positionals
+ * @property {string} stdinText
+ * @property {string} scriptPath
+ * @property {Date} now
+ *
+ * @typedef {{ exitCode: number, stdout: string, stderr: string }} CommandResult
+ */
+
+/** @param {string} text @returns {CommandResult} */
+export const succeed = (text) => ({ exitCode: 0, stdout: text === '' || text.endsWith('\n') ? text : `${text}\n`, stderr: '' });
+
+/** @param {unknown} data @returns {CommandResult} */
+export const succeedWithJson = (data) => succeed(JSON.stringify(data, null, 2));
+
+/** @param {string} folder */
+export const assertFolderExists = (folder) => {
+  if (!isDirectory(folder)) throw new SdsError(`Folder not found: ${folder}`);
+};
+
+/** @param {CommandContext} context @param {string} usage */
+export const assertNoPositionals = (context, usage) => {
+  if (context.positionals.length > 0) throw new SdsError(`Unexpected argument "${context.positionals[0]}". Usage: ${usage}`);
+};
+
+/** @param {CommandContext} context */
+export const readProjectForCommand = (context) => {
+  assertFolderExists(context.cwd);
+  return readProject({
+    cwd: context.cwd,
+    locations: context.locations,
+    now: context.now,
+    firstCommitTimeoutMs: CLI_FIRST_COMMIT_TIMEOUT_MS,
+  });
+};
+
+/** @param {string} scriptPath */
+export const readCoreRules = (scriptPath) => {
+  const corePath = path.join(path.dirname(scriptPath), '..', 'rules', 'core.md');
+  return fs.existsSync(corePath) ? fs.readFileSync(corePath, 'utf8') : null;
+};
+
+/**
+ * @typedef {object} MemoryLinkOutcome
+ * @property {string} target
+ * @property {import('../memory-link.mjs').MemoryLocation} location
+ * @property {import('../memory-link.mjs').MemoryLinkResult | null} result null when linking was skipped
+ * @property {string} description
+ */
+
+/**
+ * @param {{ locations: import('../locations.mjs').Locations, key: string, projectRoot: string, sessionCwd: string | null, transcriptPath: string | null, now: Date }} input
+ * @returns {MemoryLinkOutcome}
+ */
+export const linkMemory = ({ locations, key, projectRoot, sessionCwd, transcriptPath, now }) => {
+  const target = memoryTargetOf(locations, key);
+  const location = resolveMemoryLocation({ locations, projectRoot, sessionCwd, transcriptPath });
+  if (!location.ok) return { target, location, result: null, description: `Memory link skipped: ${location.reason}.` };
+  const result = ensureMemoryLink({ memoryDir: location.memoryDir, target, now });
+  return { target, location, result, description: describeMemoryLink(result, location.memoryDir, target) };
+};
+
+/** @param {import('../project.mjs').Signals} signals */
+export const describeSignals = (signals) => {
+  const firstCommits = `${signals.firstCommits.length} first commit(s)`;
+  const remotes = signals.remotes.length === 0 ? 'no remote' : `remote ${signals.remotes.join(', ')}`;
+  return `${firstCommits}, ${remotes}, path ${signals.paths.join(', ')}`;
+};
+
+/** @param {import('../registry.mjs').ProjectEntry} entry */
+export const withoutLegacyMark = (entry) =>
+  /** @type {import('../registry.mjs').ProjectEntry} */ (
+    Object.fromEntries(Object.entries(entry).filter(([field]) => field !== 'legacySds'))
+  );
+
+/**
+ * Records the project's signals under the key, takes its path and remote away from other records,
+ * saves the registry and links the memory folder.
+ *
+ * @param {{ registry: import('../registry.mjs').Registry, key: string, project: import('../project.mjs').Project, context: CommandContext, movedLegacySds?: string | null }} input
+ */
+export const attachProject = ({ registry, key, project, context, movedLegacySds = null }) => {
+  const signals = signalsOf(project);
+  const detached = detachLocationSignals(registry, signals, key);
+  const entry = findProjectEntry(detached.registry, key) ?? createProjectEntry(context.now);
+  const isLegacyMarkMoved =
+    movedLegacySds !== null && entry.legacySds !== undefined && pathsEqual(entry.legacySds, movedLegacySds);
+  const merged = mergeSignals(isLegacyMarkMoved ? withoutLegacyMark(entry) : entry, signals).record;
+  const updatedRegistry = withProjectEntry(detached.registry, key, merged);
+  saveRegistry(context.locations.registryPath, updatedRegistry);
+  const memory = linkMemory({
+    locations: context.locations,
+    key,
+    projectRoot: project.root,
+    sessionCwd: context.cwd,
+    transcriptPath: null,
+    now: context.now,
+  });
+  return { signals, detachedFrom: detached.detachedFrom, droppedIgnored: detached.droppedIgnored, memory };
+};
+
+/**
+ * Report lines shared by link and migrate.
+ * @param {ReturnType<typeof attachProject>} attached
+ * @param {import('../project.mjs').Project} project
+ */
+export const describeAttachment = (attached, project) => {
+  const { result, target } = attached.memory;
+  const mergeDir = result?.action === 'moved' ? result.mergeDir : null;
+  const isFreshLink = result !== null && ['created', 'replaced', 'moved'].includes(result.action);
+  const memoryIndexPath = path.join(target, 'MEMORY.md');
+  const memoryIndexNote =
+    isFreshLink && fs.existsSync(memoryIndexPath)
+      ? `This session started before the memory link existed: read ${memoryIndexPath} now.`
+      : null;
+  return [
+    `Recorded: ${describeSignals(attached.signals)}.`,
+    attached.detachedFrom.length > 0 ? `This folder's path and remote were taken from: ${attached.detachedFrom.join(', ')}.` : null,
+    attached.droppedIgnored > 0 ? `Removed the "no SDS" mark for this folder.` : null,
+    `Memory: ${attached.memory.description}`,
+    memoryIndexNote,
+    mergeDir === null
+      ? null
+      : `Merge each file in ${mergeDir} into the memory file of the same name, update MEMORY.md, then delete that folder.`,
+    ...project.warnings.map((warning) => `Note: ${warning}.`),
+  ].filter((line) => line !== null);
+};

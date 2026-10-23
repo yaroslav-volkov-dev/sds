@@ -1,0 +1,156 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describeSignal, renderFailure, renderFound, renderLegacy, renderNotInitialised, renderUnknown } from '../context.mjs';
+import { isDirectory, listVisibleEntries } from '../fs-utils.mjs';
+import { sdsDirOf } from '../locations.mjs';
+import { listMergeDirs, readMemoryIndex } from '../memory-link.mjs';
+import { readProject, signalsOf } from '../project.mjs';
+import { recognizeProject } from '../recognize.mjs';
+import { findProjectEntry, listProjectKeys, loadRegistry, mergeSignals, saveRegistry, withProjectEntry } from '../registry.mjs';
+import { HOOK_FIRST_COMMIT_TIMEOUT_MS, linkMemory, readCoreRules, succeed, withoutLegacyMark } from './shared.mjs';
+
+/** Link actions after which Claude Code may have read the memory folder before it pointed at the SDS memory. */
+const FRESH_LINK_ACTIONS = new Set(['created', 'replaced', 'moved']);
+
+/**
+ * @typedef {{ cwd?: unknown, transcript_path?: unknown, source?: unknown, session_id?: unknown }} HookInput
+ */
+
+/** @param {string} stdinText @returns {HookInput} */
+const parseHookInput = (stdinText) => {
+  if (stdinText.trim() === '') return {};
+  try {
+    const data = JSON.parse(stdinText);
+    return data !== null && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  } catch {
+    return {};
+  }
+};
+
+/** @param {unknown} value */
+const stringOrNull = (value) => (typeof value === 'string' && value.trim() !== '' ? value : null);
+
+/** @param {import('../registry.mjs').ProjectEntry} entry */
+const dropStaleLegacyMark = (entry) =>
+  entry.legacySds !== undefined && !isDirectory(entry.legacySds) ? withoutLegacyMark(entry) : entry;
+
+/**
+ * Adds this folder's current signals to its project and saves the registry only when something changed.
+ * @param {{ registry: import('../registry.mjs').Registry, key: string, project: import('../project.mjs').Project, registryPath: string }} input
+ * @returns {string | null} a note when the registry could not be saved
+ */
+const recordCurrentSignals = ({ registry, key, project, registryPath }) => {
+  const entry = findProjectEntry(registry, key);
+  if (entry === null) return null;
+  const merged = mergeSignals(entry, signalsOf(project));
+  const updatedEntry = dropStaleLegacyMark(merged.record);
+  const hasChanged = merged.changed || updatedEntry !== merged.record;
+  if (!hasChanged) return null;
+  try {
+    saveRegistry(registryPath, withProjectEntry(registry, key, updatedEntry));
+    return null;
+  } catch (error) {
+    return `The registry could not be updated with this folder's signals: ${error instanceof Error ? error.message : String(error)}.`;
+  }
+};
+
+/**
+ * @param {import('./shared.mjs').MemoryLinkOutcome} memory
+ * @returns {string[]}
+ */
+const describeMemoryForSession = (memory) => {
+  const { location, result } = memory;
+  const nameNote =
+    location.ok && location.name !== location.computedName
+      ? `Claude Code keeps this project's data in projects/${location.name}, not projects/${location.computedName} as computed from the path; the memory link uses ${location.name}.`
+      : null;
+  const linkNote = result === null || result.action !== 'unchanged' ? memory.description : null;
+  const mergeNotes = listMergeDirs(memory.target).map(
+    (mergeDir) =>
+      `Memory files set aside in ${mergeDir}: their names were already taken. Merge each into the memory file of the same name, update MEMORY.md, then delete that folder.`,
+  );
+  return [nameNote, linkNote, ...mergeNotes].filter((note) => note !== null);
+};
+
+/**
+ * @param {{ registry: import('../registry.mjs').Registry, recognition: { key: string, signal: import('../recognize.mjs').Signal, byPath: boolean }, project: import('../project.mjs').Project, context: import('./shared.mjs').CommandContext, sessionCwd: string, transcriptPath: string | null }} input
+ */
+const renderFoundProject = ({ registry, recognition, project, context, sessionCwd, transcriptPath }) => {
+  const { locations, now } = context;
+  const registryNote = recordCurrentSignals({ registry, key: recognition.key, project, registryPath: locations.registryPath });
+  const memory = linkMemory({ locations, key: recognition.key, projectRoot: project.root, sessionCwd, transcriptPath, now });
+  const isFreshLink = memory.result !== null && FRESH_LINK_ACTIONS.has(memory.result.action);
+  const memoryIndexContent = isFreshLink ? readMemoryIndex(memory.target) : null;
+  const sdsDir = sdsDirOf(locations, recognition.key);
+  return renderFound({
+    key: recognition.key,
+    sdsDir,
+    entries: listVisibleEntries(sdsDir),
+    memoryTarget: memory.target,
+    signalText: describeSignal(recognition.signal, recognition.byPath),
+    notes: [...describeMemoryForSession(memory), ...(registryNote === null ? [] : [registryNote]), ...project.warnings],
+    memoryIndex: memoryIndexContent === null ? null : { path: path.join(memory.target, 'MEMORY.md'), content: memoryIndexContent },
+    coreRules: readCoreRules(context.scriptPath),
+  });
+};
+
+/** @param {import('./shared.mjs').CommandContext} context */
+const buildSessionContext = (context) => {
+  const { locations, now } = context;
+  const hookInput = parseHookInput(context.stdinText);
+  const sessionCwd = context.cwdGiven ? context.cwd : (stringOrNull(hookInput.cwd) ?? context.cwd);
+  const transcriptPath = stringOrNull(hookInput.transcript_path);
+  if (!isDirectory(sessionCwd)) return '';
+
+  const registryRead = loadRegistry(locations.registryPath);
+  if (registryRead.status === 'missing') {
+    const project = readProject({ cwd: sessionCwd, locations, now });
+    return renderNotInitialised({
+      indexV1Path: fs.existsSync(locations.indexV1Path) ? locations.indexV1Path : null,
+      legacySdsDir: project.legacySdsDir,
+    });
+  }
+  if (registryRead.status === 'invalid') return renderFailure(`${registryRead.error} (${locations.registryPath}).`);
+
+  const { registry } = registryRead;
+  const project = readProject({ cwd: sessionCwd, locations, now, firstCommitTimeoutMs: HOOK_FIRST_COMMIT_TIMEOUT_MS });
+  const recognition = recognizeProject(registry, project);
+  if (project.legacySdsDir !== null) {
+    return renderLegacy({
+      legacySdsDir: project.legacySdsDir,
+      entries: listVisibleEntries(project.legacySdsDir),
+      knownKey: recognition.status === 'found' ? recognition.key : null,
+      coreRules: readCoreRules(context.scriptPath),
+    });
+  }
+  switch (recognition.status) {
+    case 'ignored':
+      return '';
+    case 'unknown':
+      return renderUnknown({
+        reason: recognition.reason,
+        candidates: recognition.candidates,
+        keys: listProjectKeys(registry),
+        root: project.root,
+        folderName: path.basename(project.root),
+        scriptPath: context.scriptPath,
+      });
+    case 'found':
+      return renderFoundProject({ registry, recognition, project, context, sessionCwd, transcriptPath });
+  }
+};
+
+/**
+ * Hook mode: prints the session context and never fails the session over an expected situation.
+ * @param {import('./shared.mjs').CommandContext} context
+ * @returns {import('./shared.mjs').CommandResult}
+ */
+export const runSessionStart = (context) => {
+  try {
+    return succeed(buildSessionContext(context));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const stack = error instanceof Error && error.stack ? `${error.stack}\n` : '';
+    return { exitCode: 0, stdout: `${renderFailure(`session start failed: ${message}.`)}\n`, stderr: stack };
+  }
+};

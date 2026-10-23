@@ -1,0 +1,13 @@
+{
+  "name": "sds-marketplace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude Code marketplace with the sds plugin (Solo Dev System).",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test \"plugins/sds/scripts/**/*.test.mjs\""
+  }
+}
