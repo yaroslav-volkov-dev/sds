@@ -41,4 +41,8 @@ Speak the owner's language and keep it short.
 
 5. **Report** in one to three lines: the key, the SDS path, what happened to the memory. If memory files were set aside in `_merge-<date>/`, merge each into the memory file of the same name, update `MEMORY.md`, delete that folder, and say so. For "No SDS here": SDS stays silent in this folder from now on.
 
+6. **Several repositories in the project** (an existing key that already has other repositories, or the owner says so): ask with AskUserQuestion what this repository is ("mobile app", "backend", ...) and run `node "${CLAUDE_PLUGIN_ROOT}/scripts/sds.mjs" role "<role>"`.
+
+7. **A new project with existing code** (`link --new` in a repository that already has history): its SDS needs the feature map before the first task is filed. Load the `sds:rules` skill and offer the owner to build the map now ("The map comes first" there); build it on the owner's word, not on your own.
+
 The SDS context for this project arrives with the next session. Until then, load the `sds:rules` skill before writing any SDS file.

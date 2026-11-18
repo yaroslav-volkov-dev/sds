@@ -14,6 +14,11 @@ const SIGNAL_FIELDS = ['firstCommits', 'remotes', 'paths'];
  * @property {string[]} paths
  * @property {string} createdAt
  * @property {string} [legacySds] SDS folder still inside a repository, noted by `init` until `migrate` moves it
+ * @property {Record<string, RepoInfo>} [repos] the project's repositories by repo key (see `repoKeyOf`)
+ *
+ * @typedef {object} RepoInfo
+ * @property {string} role what the repository is in the project, set by the owner: "mobile app", "backend"
+ * @property {string} path its root as last seen by a session; sessions update it after a move
  *
  * @typedef {object} IgnoredEntry
  * @property {string[]} firstCommits
@@ -52,6 +57,9 @@ const withSignalLists = (record) => ({
   paths: readStringList(record.paths),
 });
 
+/** @template {object} T @param {T & { repos?: unknown }} record */
+const withRepoList = (record) => (record.repos === undefined ? record : { ...record, repos: readRepos(record.repos) });
+
 /** @param {unknown} data */
 const findRegistryProblem = (data) => {
   if (!isPlainObject(data)) return 'registry.json does not hold a JSON object';
@@ -72,7 +80,7 @@ const toRegistry = (data) => {
     projects: Object.fromEntries(
       Object.entries(projects)
         .filter(([, entry]) => isPlainObject(entry))
-        .map(([key, entry]) => [key, /** @type {ProjectEntry} */ (withSignalLists(/** @type {object} */ (entry)))]),
+        .map(([key, entry]) => [key, /** @type {ProjectEntry} */ (withRepoList(withSignalLists(/** @type {object} */ (entry))))]),
     ),
     ignored: ignored
       .filter((entry) => isPlainObject(entry))
@@ -103,6 +111,25 @@ export const requireRegistry = (registryPath) => {
 
 /** @param {string} registryPath @param {Registry} registry */
 export const saveRegistry = (registryPath, registry) => writeJsonAtomic(registryPath, registry);
+
+/** @param {unknown} value @returns {Record<string, RepoInfo>} */
+const readRepos = (value) =>
+  isPlainObject(value)
+    ? Object.fromEntries(
+        Object.entries(/** @type {Record<string, unknown>} */ (value)).filter(
+          ([, info]) => isPlainObject(info) && typeof info.role === 'string' && typeof info.path === 'string',
+        ),
+      )
+    : {};
+
+/**
+ * A repository is known by its remote, which survives a move; a folder without a remote, by its path.
+ * @param {{ remotes: string[], path: string }} project
+ */
+export const repoKeyOf = (project) => project.remotes[0] ?? `path:${project.path}`;
+
+/** @param {ProjectEntry} entry @param {string} repoKey @param {RepoInfo} info @returns {ProjectEntry} */
+export const withRepo = (entry, repoKey, info) => ({ ...entry, repos: { ...(entry.repos ?? {}), [repoKey]: info } });
 
 /** @param {Registry} registry @param {string} key */
 export const findProjectEntry = (registry, key) =>
@@ -140,11 +167,20 @@ export const withProjectEntry = (registry, key, entry) => ({
  * @param {import('./project.mjs').Signals} signals
  * @returns {T}
  */
-const withoutLocationSignals = (record, signals) => ({
-  ...record,
-  remotes: record.remotes.filter((remote) => !signals.remotes.includes(remote)),
-  paths: record.paths.filter((recordPath) => !signals.paths.includes(recordPath)),
-});
+const withoutLocationSignals = (record, signals) => {
+  const movedRepoKeys = [...signals.remotes, ...signals.paths.map((signalPath) => `path:${signalPath}`)];
+  const repos = /** @type {{ repos?: Record<string, RepoInfo> }} */ (record).repos;
+  const keptRepos =
+    repos === undefined
+      ? {}
+      : { repos: Object.fromEntries(Object.entries(repos).filter(([repoKey]) => !movedRepoKeys.includes(repoKey))) };
+  return {
+    ...record,
+    ...keptRepos,
+    remotes: record.remotes.filter((remote) => !signals.remotes.includes(remote)),
+    paths: record.paths.filter((recordPath) => !signals.paths.includes(recordPath)),
+  };
+};
 
 /** @param {{ remotes: string[], paths: string[] }} before @param {{ remotes: string[], paths: string[] }} after */
 const lostSignals = (before, after) =>

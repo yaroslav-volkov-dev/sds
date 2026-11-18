@@ -1,7 +1,7 @@
 {
   "name": "sds",
-  "version": "0.1.0",
-  "description": "SDS (Solo Dev System): finds the project's folder of working records (logbook of decisions, tech debt, domain glossary, client rules, plans) kept outside the repository, tells Claude where it is, keeps auto memory per project and delivers the SDS rules.",
+  "version": "0.2.0",
+  "description": "SDS (Solo Dev System): finds the project's folder of working records (a map of the product's features with their tasks, logs, plans and open items, tech debt, domain glossary, client rules) kept outside the repository, tells Claude where it is, keeps auto memory per project and delivers the SDS rules.",
   "author": {
     "name": "Yaroslav Volkov"
   },

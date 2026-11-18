@@ -290,6 +290,52 @@ describe('link, link --new and ignore', () => {
   });
 });
 
+describe('role', () => {
+  /** Links two repositories of one project and gives the first a role. */
+  const setUpShop = () => {
+    writeRegistry(sandbox);
+    const app = createRepo(workPath('app'), { remote: 'https://github.com/acme/app.git' });
+    const api = createRepo(workPath('api'), { remote: 'https://github.com/acme/api.git' });
+    assert.equal(sds(['link', '--new', 'shop'], app).exitCode, 0);
+    assert.equal(sds(['link', 'shop'], api).exitCode, 0);
+    return { app, api };
+  };
+
+  test('records the role by remote; sessions in the other repositories list it', () => {
+    const { app, api } = setUpShop();
+    const result = sds(['role', 'mobile', 'app'], app);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.deepEqual(readRegistry(sandbox).projects.shop.repos, { 'github.com/acme/app': { role: 'mobile app', path: app } });
+
+    const apiContext = runSessionStart(sandbox, api).stdout;
+    assert.match(apiContext, /Repositories of this project:/);
+    assert.ok(apiContext.includes(`- mobile app: ${app}, github.com/acme/app`));
+    assert.match(apiContext, /This repository .* has no role yet/);
+
+    assert.equal(sds(['role', 'backend'], api).exitCode, 0);
+    const appContext = runSessionStart(sandbox, app).stdout;
+    assert.ok(appContext.includes(`- mobile app (this repository): ${app}`));
+    assert.ok(appContext.includes(`- backend: ${api}, github.com/acme/api`));
+    assert.doesNotMatch(appContext, /has no role yet/);
+  });
+
+  test('a session in a moved repository updates its path', () => {
+    const { app } = setUpShop();
+    sds(['role', 'mobile app'], app);
+    const movedApp = workPath('moved-app');
+    fs.renameSync(app, movedApp);
+    runSessionStart(sandbox, movedApp);
+    assert.equal(readRegistry(sandbox).projects.shop.repos['github.com/acme/app'].path, movedApp);
+  });
+
+  test('needs a role and a linked folder', () => {
+    writeRegistry(sandbox);
+    const repo = createRepo(workPath('loose'));
+    assert.match(sds(['role'], repo).stderr, /Usage: role/);
+    assert.match(sds(['role', 'backend'], repo).stderr, /not linked to an SDS project/);
+  });
+});
+
 describe('migrate', () => {
   /** @param {string} name */
   const createLegacyRepo = (name) => {

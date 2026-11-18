@@ -41,6 +41,9 @@ const describeEntries = (entries) => {
   return entries.length === 0 ? '(empty)' : entries.join(', ');
 };
 
+/** @param {string[]} repoLines */
+const reposBlock = (repoLines) => (repoLines.length === 0 ? [] : ['Repositories of this project:', ...repoLines]);
+
 /** @param {string | null} coreRules */
 const coreBlock = (coreRules) => (coreRules === null ? [] : ['', coreRules.trim()]);
 
@@ -66,9 +69,9 @@ export const renderNotInitialised = ({ indexV1Path, legacySdsDir }) => {
 
 /**
  * Step 1: the SDS still lives inside the repository.
- * @param {{ legacySdsDir: string, entries: string[] | null, knownKey: string | null, coreRules: string | null }} input
+ * @param {{ legacySdsDir: string, entries: string[] | null, knownKey: string | null, repoLines?: string[], coreRules: string | null }} input
  */
-export const renderLegacy = ({ legacySdsDir, entries, knownKey, coreRules }) => {
+export const renderLegacy = ({ legacySdsDir, entries, knownKey, repoLines = [], coreRules }) => {
   const migrateNote =
     knownKey === null
       ? 'When the owner wants, /sds:migrate moves it out of the repository to the global SDS folder.'
@@ -79,6 +82,7 @@ export const renderLegacy = ({ legacySdsDir, entries, knownKey, coreRules }) => 
     `- Contents: ${describeEntries(entries)}`,
     'Keep using that folder as this project\'s SDS for now. It must never be committed.',
     migrateNote,
+    ...reposBlock(repoLines),
     ...coreBlock(coreRules),
   ]);
 };
@@ -91,6 +95,7 @@ export const renderLegacy = ({ legacySdsDir, entries, knownKey, coreRules }) => 
  * @property {string} memoryTarget
  * @property {string} signalText
  * @property {string[]} notes
+ * @property {string[]} repoLines the project's repositories with their roles, one line each
  * @property {{ path: string, content: string } | null} memoryIndex included when the memory link was created just now
  * @property {string | null} coreRules
  */
@@ -105,13 +110,14 @@ const memoryIndexBlock = (memoryIndex, budget) => {
 };
 
 /** Step 6: the project is recognised. @param {FoundContext} context */
-export const renderFound = ({ key, sdsDir, entries, memoryTarget, signalText, notes, memoryIndex, coreRules }) => {
+export const renderFound = ({ key, sdsDir, entries, memoryTarget, signalText, notes, repoLines, memoryIndex, coreRules }) => {
   const mainLines = [
     `SDS (Solo Dev System) for this project: "${key}", recognised by ${signalText}.`,
     `- SDS folder: ${sdsDir} (outside the repository; never copy or link it into the repository)`,
     `- Contents: ${describeEntries(entries)}`,
     `- Auto memory: ${memoryTarget}`,
     ...notes.map((note) => `- ${note}`),
+    ...reposBlock(repoLines),
     ...coreBlock(coreRules),
   ];
   const usedLength = mainLines.join('\n').length;

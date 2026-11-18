@@ -4,7 +4,7 @@ import { isDirectory } from '../fs-utils.mjs';
 import { memoryTargetOf, sdsDirOf } from '../locations.mjs';
 import { inspectMemoryDir, listMergeDirs, resolveMemoryLocation } from '../memory-link.mjs';
 import { recognizeProject } from '../recognize.mjs';
-import { listProjectKeys, loadRegistry } from '../registry.mjs';
+import { findProjectEntry, listProjectKeys, loadRegistry, repoKeyOf } from '../registry.mjs';
 import { assertNoPositionals, readProjectForCommand, succeed, succeedWithJson } from './shared.mjs';
 
 /**
@@ -82,10 +82,15 @@ const buildStatusReport = (context) => {
       warnings: project.warnings,
     },
     recognition: describeRecognition(recognition, locations),
+    repos: registry === null || key === null ? [] : listRepos(findProjectEntry(registry, key), project),
     sessionStart,
     memory: inspectMemory({ locations, project, key }),
   };
 };
+
+/** @param {import('../registry.mjs').ProjectEntry | null} entry @param {import('../project.mjs').Project} project */
+const listRepos = (entry, project) =>
+  Object.entries(entry?.repos ?? {}).map(([repoKey, info]) => ({ repoKey, ...info, isCurrent: repoKey === repoKeyOf(project) }));
 
 /**
  * @param {import('../recognize.mjs').Recognition | null} recognition
@@ -168,6 +173,7 @@ const renderStatusText = (report) => {
     legacy.inRepository === null ? null : `SDS inside the repository: ${legacy.inRepository} (/sds:migrate moves it).`,
     projectLine,
     describeRecognitionLine(recognition),
+    ...report.repos.map((repo) => `Repository "${repo.role}"${repo.isCurrent ? ' (this one)' : ''}: ${repo.path} (${repo.repoKey}).`),
     describeMemoryLine(report.memory),
     ...('mergeDirs' in report.memory ? report.memory.mergeDirs.map((mergeDir) => `Memory files waiting to be merged: ${mergeDir}.`) : []),
     `At session start the plugin ${SESSION_START_TEXT[report.sessionStart]}.`,

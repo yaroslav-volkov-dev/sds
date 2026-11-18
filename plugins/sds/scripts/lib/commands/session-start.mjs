@@ -4,9 +4,10 @@ import { describeSignal, renderFailure, renderFound, renderLegacy, renderNotInit
 import { isDirectory, listVisibleEntries } from '../fs-utils.mjs';
 import { sdsDirOf } from '../locations.mjs';
 import { listMergeDirs, readMemoryIndex } from '../memory-link.mjs';
+import { pathsEqual, toCommandPath } from '../normalize.mjs';
 import { readProject, signalsOf } from '../project.mjs';
 import { recognizeProject } from '../recognize.mjs';
-import { findProjectEntry, listProjectKeys, loadRegistry, mergeSignals, saveRegistry, withProjectEntry } from '../registry.mjs';
+import { findProjectEntry, listProjectKeys, loadRegistry, mergeSignals, repoKeyOf, saveRegistry, withProjectEntry, withRepo } from '../registry.mjs';
 import { HOOK_FIRST_COMMIT_TIMEOUT_MS, linkMemory, readCoreRules, succeed, withoutLegacyMark } from './shared.mjs';
 
 /** Link actions after which Claude Code may have read the memory folder before it pointed at the SDS memory. */
@@ -35,6 +36,38 @@ const dropStaleLegacyMark = (entry) =>
   entry.legacySds !== undefined && !isDirectory(entry.legacySds) ? withoutLegacyMark(entry) : entry;
 
 /**
+ * A repository moved since the last session: its role keeps pointing at where it is now.
+ * @param {import('../registry.mjs').ProjectEntry} entry @param {import('../project.mjs').Project} project
+ */
+const withCurrentRepoPath = (entry, project) => {
+  const repoKey = repoKeyOf(project);
+  const info = entry.repos?.[repoKey];
+  const isPathCurrent = info === undefined || pathsEqual(info.path, project.root);
+  return isPathCurrent ? entry : withRepo(entry, repoKey, { ...info, path: project.root });
+};
+
+/**
+ * Lines for the project's repositories, and how to give this one a role when the project has others.
+ * @param {{ entry: import('../registry.mjs').ProjectEntry | null, project: import('../project.mjs').Project, scriptPath: string }} input
+ */
+const describeRepos = ({ entry, project, scriptPath }) => {
+  const repos = Object.entries(entry?.repos ?? {});
+  const currentKey = repoKeyOf(project);
+  const repoLines = repos.map(([repoKey, info]) => {
+    const thisMark = repoKey === currentKey ? ' (this repository)' : '';
+    const remoteNote = repoKey.startsWith('path:') ? '' : `, ${repoKey}`;
+    return `- ${info.role}${thisMark}: ${info.path}${remoteNote}`;
+  });
+  const hasOtherRepos = repos.some(([repoKey]) => repoKey !== currentKey);
+  const hasOwnRole = repos.some(([repoKey]) => repoKey === currentKey);
+  const roleNote =
+    hasOtherRepos && !hasOwnRole
+      ? [`- This repository (${project.root}) has no role yet: ask the owner what it is and run node "${toCommandPath(scriptPath)}" role "<role>".`]
+      : [];
+  return [...repoLines, ...roleNote];
+};
+
+/**
  * Adds this folder's current signals to its project and saves the registry only when something changed.
  * @param {{ registry: import('../registry.mjs').Registry, key: string, project: import('../project.mjs').Project, registryPath: string }} input
  * @returns {string | null} a note when the registry could not be saved
@@ -43,7 +76,8 @@ const recordCurrentSignals = ({ registry, key, project, registryPath }) => {
   const entry = findProjectEntry(registry, key);
   if (entry === null) return null;
   const merged = mergeSignals(entry, signalsOf(project));
-  const updatedEntry = dropStaleLegacyMark(merged.record);
+  const withoutStaleMark = dropStaleLegacyMark(merged.record);
+  const updatedEntry = withCurrentRepoPath(withoutStaleMark, project);
   const hasChanged = merged.changed || updatedEntry !== merged.record;
   if (!hasChanged) return null;
   try {
@@ -82,6 +116,8 @@ const renderFoundProject = ({ registry, recognition, project, context, sessionCw
   const isFreshLink = memory.result !== null && FRESH_LINK_ACTIONS.has(memory.result.action);
   const memoryIndexContent = isFreshLink ? readMemoryIndex(memory.target) : null;
   const sdsDir = sdsDirOf(locations, recognition.key);
+  const updatedRead = loadRegistry(locations.registryPath);
+  const latestRegistry = updatedRead.status === 'ok' ? updatedRead.registry : registry;
   return renderFound({
     key: recognition.key,
     sdsDir,
@@ -89,6 +125,7 @@ const renderFoundProject = ({ registry, recognition, project, context, sessionCw
     memoryTarget: memory.target,
     signalText: describeSignal(recognition.signal, recognition.byPath),
     notes: [...describeMemoryForSession(memory), ...(registryNote === null ? [] : [registryNote]), ...project.warnings],
+    repoLines: describeRepos({ entry: findProjectEntry(latestRegistry, recognition.key), project, scriptPath: context.scriptPath }),
     memoryIndex: memoryIndexContent === null ? null : { path: path.join(memory.target, 'MEMORY.md'), content: memoryIndexContent },
     coreRules: readCoreRules(context.scriptPath),
   });
@@ -120,6 +157,10 @@ const buildSessionContext = (context) => {
       legacySdsDir: project.legacySdsDir,
       entries: listVisibleEntries(project.legacySdsDir),
       knownKey: recognition.status === 'found' ? recognition.key : null,
+      repoLines:
+        recognition.status === 'found'
+          ? describeRepos({ entry: findProjectEntry(registry, recognition.key), project, scriptPath: context.scriptPath })
+          : [],
       coreRules: readCoreRules(context.scriptPath),
     });
   }

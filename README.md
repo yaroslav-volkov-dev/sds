@@ -1,6 +1,6 @@
 # SDS: Solo Dev System for Claude Code
 
-SDS is a folder of working records for each of your projects: decisions and their reasons, problems found but not fixed, a domain glossary, client rules, research, the product plan, roadmaps, releases and server runbooks. It lives in `~/.claude/sds/<key>/`, outside your repositories, so it never ends up in git, survives moving, renaming and re-cloning a project, and is shared by all repositories of one project.
+SDS is a folder of working records for each of your projects: a map of the product's features with the work on each (tasks, decisions, plans, open items and tracker links), problems found but not fixed, a domain glossary, client rules, research, the product plan, releases and server runbooks. A tracker is optional: SDS keeps the whole record of the work. It lives in `~/.claude/sds/<key>/`, outside your repositories, so it never ends up in git, survives moving, renaming and re-cloning a project, and is shared by all repositories of one project.
 
 The plugin:
 
@@ -29,6 +29,7 @@ A local copy works too: `/plugin marketplace add ./path/to/sds`. From a shell: `
 | `/sds:init` | First setup on this machine; imports an older `INDEX.md` |
 | `/sds:link` | Link this folder to an SDS project, create a new one, or mark "no SDS here" |
 | `/sds:migrate` | Move an SDS kept inside the repository (`.claude/sds/`) out of it |
+| `/sds:role` | Record what this repository is in its project ("mobile app", "backend"); every session of the project then lists its repositories and their current paths |
 | `/sds:status` | Show what the plugin sees for this folder |
 | `sds:rules` | The full SDS rules; Claude loads them before writing SDS files |
 
