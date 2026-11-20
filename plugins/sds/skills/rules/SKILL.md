@@ -30,7 +30,7 @@ A file or folder is created when it is first needed, not in advance.
 | `tech-debt.md` | found and not fixed | every project | English |
 | `domain.md` | the domain's words in plain language | every project | owner's |
 | `client.md` | how the client wants to be worked with | there is a client | owner's |
-| `client-materials/` | everything the client gave, and copies of what we sent | the client sent something | as received |
+| `client-materials/` | what the client gave about the project as a whole, and copies of what we sent about it; material about one feature lives in that feature's own `client-materials/` | the client sent something not tied to one feature | as received |
 | `research/` | facts gathered from outside that decisions rely on | research was done | owner's |
 | `product/` | what the product is for and its plan by stages | there is a product, not a one-off task | owner's |
 | `releases.md` | what was deployed where and when | we deploy ourselves | English |
@@ -65,6 +65,7 @@ features/
     log.md                      decisions about the feature as a whole
     tracker.md                  links to tracker items (only if there is a tracker)
     open.md                     open items of the feature as a whole
+    client-materials/           what the client gave about this feature and copies of what we sent, with its own links.md
     tasks/
       01-local-pushes/          a task: one change to the feature
         task.md                 the change and why, scope, done criteria, status, delivery (branch, PR)
@@ -76,7 +77,7 @@ features/
 - **The map comes first.** `features/index.md` is the map of the product: every feature, one line on what it is and where it lives (screens, modules), its status. A project that already has code gets its map before the first task is filed: go through the app's screens and navigation, the backend's modules and the tracker's cards, group them the way the user sees the product, and show the map to the owner. A new product starts its map with its first feature. The map lists features before they have files: a feature gets its own file or folder with its first task.
 - **Filing a task: find its feature on the map first.** A fix goes to the feature whose behaviour it changes; a task that grew out of another one usually goes to the same feature. A new feature only when the product gains a capability it did not have, and it goes on the map first. Two features fit equally well: ask the owner, naming both.
 - **A state is not a feature.** What many features have or can be in (working offline, the theme, analytics, system bars and insets, adapting to the device) is not a part of the product the user sees and never becomes a feature. A fix visible in one place goes to that place's feature even when the change sits in shared code; the task says so. Work that changes the whole product and has no single place is a task in `cross-cutting/` (below); a decision about the project as a whole that is not a task goes to the root `log.md`.
-- **`cross-cutting/`: tasks of the whole product.** Laid out like a feature at the SDS root: `index.md` lists the tasks with their statuses, `tracker.md` links the cards, `tasks/<NN-task>/` holds each task with the same files as a feature's task. Examples: system bars and insets on every screen, keyboard handling for all inputs, one access check for all routes.
+- **`cross-cutting/`: tasks of the whole product.** Laid out like a feature at the SDS root: `index.md` lists the tasks with their statuses, `tracker.md` links the cards, `tasks/<NN-task>/` holds each task with the same files as a feature's task, `client-materials/` holds what the client gave about these tasks. Examples: system bars and insets on every screen, keyboard handling for all inputs, one access check for all routes.
 - **A file or folder appears when it is first needed.** A small feature is one file `features/<feature>.md` with the same sections; it becomes a folder when it grows. A task is a line in `feature.md` until it needs its own log, plan or open items; then it gets a folder.
 - **Task or phase?** Parts that can be done separately, in another order, with their own estimate and their own result (a PR, a release) are separate tasks. Steps that make sense only on the way to one result are phases of a roadmap inside one task.
 - **Names are ours.** A feature is named after its part of the product (`water`, `push-notifications`), never after a change or a card: "the water counter jumps" is a task of `water`. Tasks are named after the change and numbered in the order of `feature.md`. Never a tracker id: trackers change, are split and merged by others, or do not exist.
@@ -128,7 +129,7 @@ The only place that knows tracker ids. Our split and the tracker's split are ind
 
 ### feature.md and task.md
 
-- **`feature.md`:** what the feature is: what it lets the user do and for whom, where it lives in the code (screens, modules), what is deliberately outside it, status, links to its sources (`client-materials/`, `research/`), and its tasks in order with their statuses and dependencies.
+- **`feature.md`:** what the feature is: what it lets the user do and for whom, where it lives in the code (screens, modules), what is deliberately outside it, status, links to its sources (its own `client-materials/`, `research/`), and its tasks in order with their statuses and dependencies.
 - **`task.md`:** the change and why (the problem, where it came from), what the task covers and what not, the done criteria, status, delivery (branch, PR, merge, release), a link to its roadmap if it has one.
 - Language: the owner's.
 
@@ -159,8 +160,9 @@ Every client has their own requirements for how to work with them: how to estima
 
 ## client-materials/: what the client gave
 
-Documents, answers and links from the client are scattered across messengers, mail and drives. Here they sit in one place, next to the rest of the project's records, and never reach the repository.
+Documents, answers and links from the client are scattered across messengers, mail and drives. Here they sit next to the records they concern, and never reach the repository.
 
+- **Where:** material about one feature (its spec, our questions and the answers, estimates, links to its originals) goes into that feature: `features/<feature>/client-materials/`, with its own `links.md`; material of a cross-cutting task goes into `cross-cutting/client-materials/`. The root `client-materials/` keeps what belongs to the whole project: terms and contract, the timesheet, the product plan, reports to the client, a shared design file, a document several features rely on. The root `links.md` ends with one pointer line per folder that has materials.
 - **Contents:** documents, answers to our questions, spreadsheets, reference sites, logos, photos, as received, with the date in the file name. Plus copies of what we sent the client (questions, proposals, estimates): the client's answers often live right inside them.
 - **The original stays where people work on it** (a shared document, a spreadsheet, a drive). `links.md` lists links to such originals, one line each on what it is.
 - **Not here:** rules of working with the client (`client.md`), passwords and keys (only where they are kept).
