@@ -4,6 +4,7 @@ import { runIgnore } from './commands/ignore.mjs';
 import { runInit } from './commands/init.mjs';
 import { runLink } from './commands/link.mjs';
 import { runMigrate } from './commands/migrate.mjs';
+import { runPreToolUse } from './commands/pre-tool-use.mjs';
 import { runRole } from './commands/role.mjs';
 import { runSessionStart } from './commands/session-start.mjs';
 import { runStatus } from './commands/status.mjs';
@@ -13,6 +14,7 @@ import { resolveLocations } from './locations.mjs';
 /** @type {Record<string, (context: import('./commands/shared.mjs').CommandContext) => import('./commands/shared.mjs').CommandResult>} */
 const COMMANDS = {
   'session-start': runSessionStart,
+  'pre-tool-use': runPreToolUse,
   status: runStatus,
   init: runInit,
   link: runLink,
@@ -29,7 +31,7 @@ const OPTIONS = /** @type {const} */ ({
 });
 
 const USAGE =
-  'sds.mjs session-start | status [--json] | init [--json] | link <key> | link --new <key> | ignore | migrate --key <key> | role "<role>", each with optional --cwd <dir>';
+  'sds.mjs session-start | pre-tool-use | status [--json] | init [--json] | link <key> | link --new <key> | ignore | migrate --key <key> | role "<role>", each with optional --cwd <dir>';
 
 /** @param {string} message @returns {import('./commands/shared.mjs').CommandResult} */
 const fail = (message) => ({ exitCode: 1, stdout: '', stderr: `${message.replace(/\s*\n\s*/g, ' ')}\n` });

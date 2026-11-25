@@ -8,25 +8,10 @@ import { pathsEqual, toCommandPath } from '../normalize.mjs';
 import { readProject, signalsOf } from '../project.mjs';
 import { recognizeProject } from '../recognize.mjs';
 import { findProjectEntry, listProjectKeys, loadRegistry, mergeSignals, repoKeyOf, saveRegistry, withProjectEntry, withRepo } from '../registry.mjs';
-import { HOOK_FIRST_COMMIT_TIMEOUT_MS, linkMemory, readCoreRules, succeed, withoutLegacyMark } from './shared.mjs';
+import { HOOK_FIRST_COMMIT_TIMEOUT_MS, linkMemory, parseHookInput, readCoreRules, succeed, withoutLegacyMark } from './shared.mjs';
 
 /** Link actions after which Claude Code may have read the memory folder before it pointed at the SDS memory. */
 const FRESH_LINK_ACTIONS = new Set(['created', 'replaced', 'moved']);
-
-/**
- * @typedef {{ cwd?: unknown, transcript_path?: unknown, source?: unknown, session_id?: unknown }} HookInput
- */
-
-/** @param {string} stdinText @returns {HookInput} */
-const parseHookInput = (stdinText) => {
-  if (stdinText.trim() === '') return {};
-  try {
-    const data = JSON.parse(stdinText);
-    return data !== null && typeof data === 'object' && !Array.isArray(data) ? data : {};
-  } catch {
-    return {};
-  }
-};
 
 /** @param {unknown} value */
 const stringOrNull = (value) => (typeof value === 'string' && value.trim() !== '' ? value : null);

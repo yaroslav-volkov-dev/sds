@@ -6,6 +6,7 @@ import { runCli } from './lib/cli.mjs';
 
 /** Claude Code writes the hook input and closes stdin; a manual run with an open stdin must not hang. */
 const HOOK_INPUT_WAIT_MS = 3000;
+const HOOK_COMMANDS = new Set(['session-start', 'pre-tool-use']);
 
 const readHookInput = async () => {
   if (process.stdin.isTTY) return '';
@@ -20,7 +21,7 @@ const readHookInput = async () => {
 
 const main = async () => {
   const argv = process.argv.slice(2);
-  const stdinText = argv[0] === 'session-start' ? await readHookInput() : '';
+  const stdinText = HOOK_COMMANDS.has(argv[0] ?? '') ? await readHookInput() : '';
   try {
     const result = runCli({
       argv,

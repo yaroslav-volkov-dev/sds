@@ -39,8 +39,19 @@ export const HOOK_FIRST_COMMIT_TIMEOUT_MS = 3_000;
  * @typedef {{ exitCode: number, stdout: string, stderr: string }} CommandResult
  */
 
+/** A hook's JSON input from stdin; empty or broken input reads as an empty object. @param {string} stdinText @returns {Record<string, unknown>} */
+export const parseHookInput = (stdinText) => {
+  if (stdinText.trim() === '') return {};
+  try {
+    const data = JSON.parse(stdinText);
+    return data !== null && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  } catch {
+    return {};
+  }
+};
+
 /** @param {string} text @returns {CommandResult} */
-export const succeed = (text) => ({ exitCode: 0, stdout: text === '' || text.endsWith('\n') ? text : `${text}\n`, stderr: '' });
+export const succeed =(text) => ({ exitCode: 0, stdout: text === '' || text.endsWith('\n') ? text : `${text}\n`, stderr: '' });
 
 /** @param {unknown} data @returns {CommandResult} */
 export const succeedWithJson = (data) => succeed(JSON.stringify(data, null, 2));

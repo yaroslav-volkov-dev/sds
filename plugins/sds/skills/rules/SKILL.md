@@ -1,6 +1,6 @@
 ---
 name: rules
-description: Full rules of SDS (Solo Dev System), a project's working records kept outside its repository - a map of the product's features with their tasks, logs, roadmaps, open items and tracker links, plus tech-debt.md, domain.md, client.md, client-materials, research, product, releases.md, runbooks. Load before creating or editing any file in a project's SDS folder, before deciding where a decision, task, found problem, open question, plan, client material or other project record belongs, and before writing a roadmap.
+description: Full rules of SDS (Solo Dev System), a project's working records kept outside its repository - a map of the product's features with their tasks, logs, roadmaps, open items and tracker links, scopes (tasks from several features gathered by one goal, with the plan of parallel work), plus tech-debt.md, domain.md, client.md, client-materials, research, product, releases.md, runbooks. Load before creating or editing any file in a project's SDS folder, before deciding where a decision, task, found problem, open question, plan, client material or other project record belongs, and before writing a roadmap.
 ---
 
 # SDS rules
@@ -25,7 +25,8 @@ A file or folder is created when it is first needed, not in advance.
 | Path | What it holds | Create when | Language |
 |---|---|---|---|
 | `features/` | the map of the product's features (`index.md`) and the work on each: tasks, logs, roadmaps, open items, tracker links | the map: when the SDS starts, before the first task is filed; a feature's own file: with its first task | see below |
-| `cross-cutting/` | tasks that change the whole product rather than one feature, laid out like a feature | such a task appears | see below |
+| `cross-cutting/` | tasks that apply one mechanism across the whole product rather than change one feature, laid out like a feature | such a task appears | see below |
+| `scopes/` | tasks from different features gathered by one goal (an audit, a client's list of edits): which item of the source went to which task, and how the work is split across parallel sessions | a request brings several changes | owner's |
 | `log.md` | decisions about the project as a whole, not tied to one feature | such a decision is made | English |
 | `tech-debt.md` | found and not fixed | every project | English |
 | `domain.md` | the domain's words in plain language | every project | owner's |
@@ -68,18 +69,29 @@ features/
     client-materials/           what the client gave about this feature and copies of what we sent, with its own links.md
     tasks/
       01-local-pushes/          a task: one change to the feature
-        task.md                 the change and why, scope, done criteria, status, delivery (branch, PR)
+        task.md                 the change and why, what it covers, done criteria, status, delivery (branch, PR), its scope if any
         log.md                  decisions and results of this task
         roadmap.md              the execution plan, if the task is big
         open.md                 open questions and what could not be checked
 ```
 
-- **The map comes first.** `features/index.md` is the map of the product: every feature, one line on what it is and where it lives (screens, modules), its status. A project that already has code gets its map before the first task is filed: go through the app's screens and navigation, the backend's modules and the tracker's cards, group them the way the user sees the product, and show the map to the owner. A new product starts its map with its first feature. The map lists features before they have files: a feature gets its own file or folder with its first task.
+- **The map comes first.** `features/index.md` is the map of the product: every feature, one line on what it is and where it lives (screens, modules), its status. A project that already has code gets its map before the first task is filed: go through the app's screens and navigation, the backend's modules and the tracker's cards, group them the way the user sees the product, and show the map to the owner. A new product starts its map with its first feature. The map lists features before they have files: a feature gets its own file or folder with its first task. Each row names the feature's folder (`water/`), so a task can be filed against it and the plugin's write check can find it. No map, no task: the plugin refuses a new task, feature or scope while `features/index.md` is missing.
 - **Filing a task: find its feature on the map first.** A fix goes to the feature whose behaviour it changes; a task that grew out of another one usually goes to the same feature. A new feature only when the product gains a capability it did not have, and it goes on the map first. Two features fit equally well: ask the owner, naming both.
 - **A state is not a feature.** What many features have or can be in (working offline, the theme, analytics, system bars and insets, adapting to the device) is not a part of the product the user sees and never becomes a feature. A fix visible in one place goes to that place's feature even when the change sits in shared code; the task says so. Work that changes the whole product and has no single place is a task in `cross-cutting/` (below); a decision about the project as a whole that is not a task goes to the root `log.md`.
 - **`cross-cutting/`: tasks of the whole product.** Laid out like a feature at the SDS root: `index.md` lists the tasks with their statuses, `tracker.md` links the cards, `tasks/<NN-task>/` holds each task with the same files as a feature's task, `client-materials/` holds what the client gave about these tasks. Examples: system bars and insets on every screen, keyboard handling for all inputs, one access check for all routes.
+  - A cross-cutting task is **one mechanism applied everywhere**, and its `task.md` names it in one line: `Why cross-cutting: <the mechanism>`, written in the owner's language (`Чому наскрізна: …`, `Почему сквозная: …`).
+  - **It is never a basket.** Independent fixes that happen to be many (an audit's findings, a client's list) are tasks of the features they change, gathered in a scope (`scopes/`, below).
 - **A file or folder appears when it is first needed.** A small feature is one file `features/<feature>.md` with the same sections; it becomes a folder when it grows. A task is a line in `feature.md` until it needs its own log, plan or open items; then it gets a folder.
 - **Task or phase?** Parts that can be done separately, in another order, with their own estimate and their own result (a PR, a release) are separate tasks. Steps that make sense only on the way to one result are phases of a roadmap inside one task.
+- **One task or several: check before filing.** List the items the request brings. They are separate tasks if any answer is yes:
+  1. Could one item be merged and deployed while another is not, and the product still make sense?
+  2. Could the client approve, postpone or drop one item on its own?
+  3. Does each item have its own estimate or its own done check?
+  4. Do the items change different features on the map?
+  5. Is the name a source (an audit, a card, a client's list, a date, "fixes") rather than one change?
+  6. Would it need more than one branch?
+
+  A request that brings several tasks (an audit, a client's list of edits, a card with several bugs) is a **scope** (`scopes/`, below): never one task, never a cross-cutting task, never a feature. Each of its changes is filed as a task under its feature. A client rule that bundles several tasks into one MR does not merge them into one task.
 - **Names are ours.** A feature is named after its part of the product (`water`, `push-notifications`), never after a change or a card: "the water counter jumps" is a task of `water`. Tasks are named after the change and numbered in the order of `feature.md`. Never a tracker id: trackers change, are split and merged by others, or do not exist.
 - **Statuses.** Feature: idea (not in the product yet), in work (one of its tasks is in work), paused, done (in the product, nothing of it in work or open), dropped. Task: planned, in work, in review, done, dropped. The status sits at the top of `feature.md` and `task.md` and is mirrored in `features/index.md` (feature) and in the task list of `feature.md` (task).
 - **No archive.** A feature with nothing in work keeps the status "done" where it is: the next task about it goes into the same feature and puts it back "in work". Nothing is moved.
@@ -104,7 +116,7 @@ Git says *what* changed and rarely *why*: a commit is written while the reason i
 
 - **A roadmap belongs to exactly one task** and lives in its folder: `roadmap.md`, or `roadmaps/<topic>-<YYYY-MM-DD>.md` when the task has more than one plan over time. Contents: metadata, locked decisions, cross-cutting rules, the phases (each with where it plugs into the code, tests, risk, who does it), a file map, what is reused. If a roadmap-writing skill is installed, use its format.
 - **A roadmap is a plan of action, not a register.** What could not be checked, what is still unclear, what is decided goes to `open.md` and `log.md`, never into the roadmap: when the task is done, nobody reads its roadmap any more.
-- **A plan over several tasks is not a roadmap.** The split of a feature into tasks, their order and dependencies is the task list of `feature.md`. Product stages live in `product/plan.md`.
+- **A plan over several tasks is not a roadmap.** The split of a feature into tasks, their order and dependencies is the task list of `feature.md`. How a scope's tasks are split across parallel sessions is the scope's `plan.md`. Product stages live in `product/plan.md`.
 - A small task needs no roadmap.
 - **A roadmap is a plan, not permission to implement.** After writing it, wait for the owner's explicit "start phase N".
 - Language: the owner's choice.
@@ -130,8 +142,68 @@ The only place that knows tracker ids. Our split and the tracker's split are ind
 ### feature.md and task.md
 
 - **`feature.md`:** what the feature is: what it lets the user do and for whom, where it lives in the code (screens, modules), what is deliberately outside it, status, links to its sources (its own `client-materials/`, `research/`), and its tasks in order with their statuses and dependencies.
-- **`task.md`:** the change and why (the problem, where it came from), what the task covers and what not, the done criteria, status, delivery (branch, PR, merge, release), a link to its roadmap if it has one.
+- **`task.md`:** the change and why (the problem, where it came from), what the task covers and what not, the done criteria, status, delivery (branch, PR, merge, release), a link to its roadmap if it has one, and a line `Scope: scopes/<NN-scope>/` when it belongs to a scope.
+- **`task.md` holds one change.** No plans, no split across branches, streams or sessions, no table of sub-tasks with statuses. The plan of one big task goes to its `roadmap.md`; the split of a scope's tasks goes to the scope's `plan.md`; sub-tasks with their own statuses are separate tasks.
 - Language: the owner's.
+
+## scopes/: tasks gathered by one goal
+
+A request often brings several changes at once: an audit with twenty findings, a client's list of edits, a card with several bugs. Each change is a task in the feature it changes. The request itself is a **scope**: one place that says which of its items went where, and how the work on them is split.
+
+```
+scopes/
+  index.md                      every scope: status, goal, source
+  01-security-audit/
+    scope.md                    goal, source, done criteria, the item table
+    log.md                      decisions about the scope as a whole, estimates given to the client, the closing entry
+    open.md                     open items of the scope as a whole (its boundaries, order, deadline)
+    plan.md                     how its tasks are split across parallel sessions, while such work runs
+    plans/<NN>-<YYYY-MM-DD>.md  earlier splits, frozen
+```
+
+- **Tasks never live in a scope.** Each stays in its feature (or in `cross-cutting/`) as usual; the scope links to it, and its `task.md` links back with one line `Scope: scopes/<NN-scope>/`. A task belongs to one scope at most.
+- **`scope.md` maps items, not tasks.** One row per item of the source, in the source's own numbering, and where it went:
+  - a task, with its feature;
+  - "covered by <task>": done earlier or by another task;
+  - "moved out: who decided, when, why, where it lives now".
+
+  An item waiting for the client's answer is still a task; its question sits in that task's `open.md`. Several items join into one task only when they are one change and the owner agrees.
+- **No task statuses in `scope.md`.** A task's status lives in its `task.md` (and the task list of its feature); a second copy goes stale.
+- **Statuses:** planned, in work, paused, done, dropped, mirrored in `scopes/index.md`. A scope becomes done only through a closing entry in its `log.md`, written when every task is done or dropped, every move-out is recorded and its `open.md` is empty.
+- **Estimates:** each task carries its own. The scope's `log.md` records what was told to the client, with the date. Work done once for all tasks (a joint regression check, a deploy) is estimated in `plan.md`.
+- **Names** follow the goal (`01-security-audit`), numbered in order of creation; never a tracker id.
+- Language: the owner's.
+
+### plan.md: parallel work
+
+When the owner runs several sessions at once, each in its own worktree and branch, the coordinating session writes the scope's `plan.md` before they start, and the owner approves it. While the sessions run, the plan is frozen; a change is a dated amendment.
+
+- **Header:** status (draft, approved by the owner with the date, running, merged, abandoned), repository, base commit.
+- **For each stream:**
+  - its branch and its tasks in order;
+  - the code it owns, named by what it is (a route's method and path, a function, a file); line numbers only as hints at the base commit;
+  - the files it creates;
+  - where its new imports go (the exact line they follow) and the names it imports, never a name another stream imports;
+  - when it is done, and the message the owner pastes into the new session.
+- **Shared files** (a lockfile, a compose file, translations, a shared package) have one owner stream each, or none may touch them. Nothing is reformatted and nothing is appended at the end of a shared file.
+- **Conflicts:** git reports a conflict for changes on neighbouring lines too, not only on the same lines, so streams keep untouched code between them. Before merging, each stream's diff stays inside its own code, and the coordinator runs `git merge-tree --write-tree` for every pair of committed branches and against the base.
+- **Writing SDS while sessions run:** only the coordinating session writes shared files (`scopes/`, `features/index.md`, every `feature.md`, `cross-cutting/index.md`, `tech-debt.md`, `releases.md`, the root `log.md`), and edits them rather than rewriting them whole. A stream session writes only its own tasks' folders, and puts what it finds along the way in its task's log for the coordinator to move. SDS is not in git: two sessions writing one file lose an update.
+- **Parallel sessions need the global SDS.** A session in another worktree sees an SDS kept inside the repository as the main checkout's folder, which is not its own; run `/sds:migrate` before parallel work.
+- When the work is merged, the plan moves to `plans/` and the next split starts a new `plan.md`.
+
+## What the plugin refuses
+
+Before every Write or Edit into an SDS folder the plugin checks the file and refuses the write (the reason comes back to Claude, one line to the owner). It refuses:
+
+- a new task, feature or scope while `features/index.md` is missing;
+- a new task or feature file under a feature the map does not name;
+- a `task.md` outside `features/<feature>/tasks/<NN-task>/` or `cross-cutting/tasks/<NN-task>/`;
+- a new cross-cutting `task.md` without its `Why cross-cutting:` line;
+- in a `task.md`: a table that splits work by stream, group, wave, agent or session; a table of several tasks or items with statuses; a plan section longer than three lines.
+
+It also refuses, unless the file carries a line `One change because: <why>` in the owner's language (`Одна зміна, бо: …`, `Одно изменение, потому что: …`): two or more branch names in a `task.md`, four or more item numbers in a row, a new task folder named after a source (audit, review, fixes, bugs, card, items, a date).
+
+Only problems the write brings in count, so files written before these rules can still be edited. A refusal is a signal to re-file the work, not to reword the file past the check.
 
 ## tech-debt.md: found and not fixed
 

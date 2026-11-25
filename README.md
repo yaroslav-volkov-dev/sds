@@ -1,12 +1,13 @@
 # SDS: Solo Dev System for Claude Code
 
-SDS is a folder of working records for each of your projects: a map of the product's features with the work on each (tasks, decisions, plans, open items and tracker links), problems found but not fixed, a domain glossary, client rules, research, the product plan, releases and server runbooks. A tracker is optional: SDS keeps the whole record of the work. It lives in `~/.claude/sds/<key>/`, outside your repositories, so it never ends up in git, survives moving, renaming and re-cloning a project, and is shared by all repositories of one project.
+SDS is a folder of working records for each of your projects: a map of the product's features with the work on each (tasks, decisions, plans, open items and tracker links), scopes that gather tasks from several features for one goal (an audit, a client's list) together with the plan of parallel work, problems found but not fixed, a domain glossary, client rules, research, the product plan, releases and server runbooks. A tracker is optional: SDS keeps the whole record of the work. It lives in `~/.claude/sds/<key>/`, outside your repositories, so it never ends up in git, survives moving, renaming and re-cloning a project, and is shared by all repositories of one project.
 
 The plugin:
 
 - recognises which SDS belongs to the folder you open Claude Code in, and tells Claude where it is;
 - keeps Claude Code's auto memory for that project in `~/.claude/memory/<key>/`, so the memory follows the project, not the folder path;
-- gives Claude the SDS rules: a short core every session, the full rules as the `sds:rules` skill.
+- gives Claude the SDS rules: a short core every session, the full rules as the `sds:rules` skill;
+- checks every Write and Edit into an SDS folder and refuses the ones that break the rules: a task with no feature map or off the map, a list of independent fixes filed as one task or as a cross-cutting task, a plan or a split across branches inside `task.md`. Only problems a write brings in count, so older files stay editable.
 
 ## Install
 
