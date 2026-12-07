@@ -1,3 +1,4 @@
+<img width="1536" height="1024" alt="5f016bc6-a26b-4318-ae7b-356587afcdce" src="https://github.com/user-attachments/assets/a2310d30-6f36-48bd-8f56-a896df3d3037" />
 # SDS: Solo Dev System for Claude Code
 
 SDS is a folder of working records for each of your projects: a map of the product's features with the work on each (tasks, decisions, plans, open items and tracker links), scopes that gather tasks from several features for one goal (an audit, a client's list) together with the plan of parallel work, problems found but not fixed, a domain glossary, client rules, research, the product plan, releases and server runbooks. A tracker is optional: SDS keeps the whole record of the work. It lives in `~/.claude/sds/<key>/`, outside your repositories, so it never ends up in git, survives moving, renaming and re-cloning a project, and is shared by all repositories of one project.
