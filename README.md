@@ -1,14 +1,17 @@
 <img width="1536" height="1024" alt="5f016bc6-a26b-4318-ae7b-356587afcdce" src="https://github.com/user-attachments/assets/a2310d30-6f36-48bd-8f56-a896df3d3037" />
 # SDS: Solo Dev System for Claude Code
 
-SDS is a folder of working records for each of your projects: a map of the product's features with the work on each (tasks, decisions, plans, open items and tracker links), scopes that gather tasks from several features for one goal (an audit, a client's list) together with the plan of parallel work, problems found but not fixed, a domain glossary, client rules, research, the product plan, releases and server runbooks. A tracker is optional: SDS keeps the whole record of the work. It lives in `~/.claude/sds/<key>/`, outside your repositories, so it never ends up in git, survives moving, renaming and re-cloning a project, and is shared by all repositories of one project.
+SDS is a folder of working records for each of your projects: a map of the product's features with the work on each (tasks, decisions, plans, open questions and tracker links), scopes that gather tasks from several features for one goal (an audit, a client's list), problems found but not fixed, a domain glossary, client rules, research, the product plan, releases and server runbooks. A tracker is optional: SDS keeps the whole record of the work. It lives in `~/.claude/sds/<key>/`, outside your repositories, so it never ends up in git, survives moving, renaming and re-cloning a project, and is shared by all repositories of one project.
 
 The plugin:
 
 - recognises which SDS belongs to the folder you open Claude Code in, and tells Claude where it is;
 - keeps Claude Code's auto memory for that project in `~/.claude/memory/<key>/`, so the memory follows the project, not the folder path;
-- gives Claude the SDS rules: a short core every session, the full rules as the `sds:rules` skill;
-- checks every Write and Edit into an SDS folder and refuses the ones that break the rules: a task with no feature map or off the map, a list of independent fixes filed as one task or as a cross-cutting task, a plan or a split across branches inside `task.md`. Only problems a write brings in count, so older files stay editable.
+- gives Claude the SDS rules: the constitution first, above everything, then a short core every session, and the full rules as the `sds:rules` skill;
+- sets how a task is done by two estimates: its size (Small, Medium, Large, Extra Large) decides how the work is organised, and the stricter of size and risk (Safe, Sensitive, Critical) decides how it is checked, from none to a multi-agent review after every phase;
+- writes SDS files through its own `write`, `append` and `edit` commands, run from the Bash tool with the text in a heredoc, so a change to the records is one folded shell line in the chat instead of a full diff; Write and Edit into an SDS folder are refused with these commands as the hint;
+- checks every write into an SDS folder and refuses the ones that break the rules: a task with no feature map or off the map, a list of independent fixes filed as one task or as a cross-cutting task, a plan or a split across branches inside `task.md`, a task without its size and risk, a roadmap of a task that is not Extra Large (only problems a write brings in count, so older files stay editable); and it refuses Bash and PowerShell commands that write into an SDS folder, since their writes cannot be checked;
+- on every message, searches the project's SDS for what the message is about and gives Claude the best lines with their paths (at most 12 lines, 1500 characters), so questions about the project's history are answered from its records, not from memory. Russian and Ukrainian work words also find their English names (бекенд → backend), and a word finds its other names from `domain.md`.
 
 ## Install
 
@@ -33,7 +36,10 @@ A local copy works too: `/plugin marketplace add ./path/to/sds`. From a shell: `
 | `/sds:migrate` | Move an SDS kept inside the repository (`.claude/sds/`) out of it |
 | `/sds:role` | Record what this repository is in its project ("mobile app", "backend"); every session of the project then lists its repositories and their current paths |
 | `/sds:status` | Show what the plugin sees for this folder |
-| `sds:rules` | The full SDS rules; Claude loads them before writing SDS files |
+| `sds:rules` | The full SDS rules; Claude loads them before writing SDS files and before estimating a task |
+| `sds:task-presentation` | How a task is presented to the owner, and the order of work after it |
+| `sds:roadmap` | The phased plan of an Extra Large task |
+| `sds:review` | A review that only reports, and going through its findings with the owner |
 
 ## How a project is recognised
 

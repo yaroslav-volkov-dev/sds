@@ -17,6 +17,13 @@ const SCOPES_FOLDER = 'scopes/';
 const TASK_PATH = /^(?:features\/(?<feature>[^/]+)|cross-cutting)\/tasks\/(?<task>[^/]+)\/(?<file>.+)$/u;
 const FEATURE_FILE_PATH = /^features\/(?<feature>[^/]+)(?:\/feature\.md|\.md)$/u;
 const TASK_NUMBER_PREFIX = /^\d+-/u;
+const ROADMAP_FILE = /^(?:roadmap\.md|roadmaps\/.+)$/u;
+const ROADMAP_FILE_NAME = 'roadmap.md';
+const ROADMAPS_FOLDER = /(?:^|\/)roadmaps\//u;
+const MARKDOWN_EMPHASIS = /[*_`]/gu;
+const SIZE_FIELD = /(?<![\p{L}\p{N}])(?:size|размер|розмір)\s*:\s*(?<size>extra[\s-]+large|small|medium|large)(?![\p{L}\p{N}])/iu;
+const RISK_FIELD = /(?<![\p{L}\p{N}])(?:risk|риск|ризик)\s*:\s*(?:safe|sensitive|critical)(?![\p{L}\p{N}])/iu;
+const EXTRA_LARGE = 'extra large';
 
 const PLAN_TABLE_MIN_ROWS = 2;
 const PLAN_SECTION_MAX_LINES = 3;
@@ -78,7 +85,7 @@ const FINDINGS = {
     id: 'split-table-in-task',
     overridable: false,
     message:
-      "task.md has a table that splits work by stream, group, wave, agent or session. How a scope's tasks are split across parallel sessions goes to scopes/<NN-scope>/plan.md; the phases of one big task go to its roadmap.md.",
+      "task.md has a table that splits work by stream, group, wave, agent or session. The phases of one big task go to its roadmap.md; separate tasks go to their own folders.",
   },
   taskStatusTable: {
     id: 'task-list-in-task',
@@ -90,7 +97,24 @@ const FINDINGS = {
     id: 'plan-in-task',
     overridable: false,
     message:
-      "task.md has a plan section (plan, order, phases, streams, waves) longer than three lines. The plan of one task goes to its roadmap.md; a split of several tasks across sessions goes to the scope's plan.md.",
+      "task.md has a plan section (plan, order, phases, streams, waves) longer than three lines. The plan of one task goes to its roadmap.md.",
+  },
+  noEstimate: {
+    id: 'task-without-estimate',
+    overridable: false,
+    message:
+      'A new task.md names its size and risk in one line: "Size: <Small | Medium | Large | Extra Large> · Risk: <Safe | Sensitive | Critical> — <why>". The size decides how the work goes, and the stricter of the two decides how it is checked (sds:rules, "Size and risk").',
+  },
+  misplacedRoadmap: {
+    id: 'misplaced-roadmap',
+    overridable: false,
+    message: 'A roadmap lives in the folder of its Extra Large task: features/<feature>/tasks/<NN-task>/roadmap.md.',
+  },
+  roadmapNotExtraLarge: {
+    id: 'roadmap-without-extra-large',
+    overridable: false,
+    message:
+      'Only an Extra Large task has a roadmap: its task.md says "Size: Extra Large". A smaller task is done without phases. If the task turned out bigger, agree the new size with the owner and change the Size line of task.md first.',
   },
   severalBranches: {
     id: 'several-branches',
@@ -226,6 +250,15 @@ const readSections = (lines) =>
   });
 
 /** @param {string} text */
+const withoutEmphasis = (text) => text.replace(MARKDOWN_EMPHASIS, '');
+
+/** The task's size from its "Size: …" line, lower case with single spaces; null when there is none. @param {string} text */
+const readSize = (text) => SIZE_FIELD.exec(withoutEmphasis(text))?.groups?.size.toLowerCase().replace(/[\s-]+/gu, ' ') ?? null;
+
+/** @param {string} text */
+const hasEstimate = (text) => readSize(text) !== null && RISK_FIELD.test(withoutEmphasis(text));
+
+/** @param {string} text */
 const countBranchNames = (text) =>
   new Set((text.match(BRANCH_NAME) ?? []).map((name) => name.replace(/[._/-]+$/u, '').toLowerCase())).size;
 
@@ -252,7 +285,8 @@ const findTaskContentFindings = (text) => {
 };
 
 /**
- * Where a new file sits: a task's file, a misplaced task.md, a feature's own file, a scope's file, or anything else.
+ * Where a new file sits: a task's file, a misplaced task.md, a feature's own file, a scope's file, a roadmap outside a
+ * task folder, or anything else.
  * @param {string} rel
  */
 const classifyPlacement = (rel) => {
@@ -262,6 +296,8 @@ const classifyPlacement = (rel) => {
   const featureFile = rel === MAP_PATH ? undefined : FEATURE_FILE_PATH.exec(rel)?.groups;
   if (featureFile !== undefined) return { kind: 'feature', feature: featureFile.feature, task: null, file: null };
   if (rel.startsWith(SCOPES_FOLDER)) return { kind: 'scope', feature: null, task: null, file: null };
+  const isRoadmapOutsideTask = path.posix.basename(rel) === ROADMAP_FILE_NAME || ROADMAPS_FOLDER.test(rel);
+  if (isRoadmapOutsideTask) return { kind: 'misplaced-roadmap', feature: null, task: null, file: null };
   return { kind: 'other', feature: null, task: null, file: null };
 };
 
@@ -272,13 +308,35 @@ const taskFolderOf = (sdsDir, { feature, task }) =>
     : path.join(sdsDir, 'features', feature, 'tasks', task ?? '');
 
 /**
- * Problems of a file that does not exist yet: filing work without a map, off the map, or outside a task folder.
+ * A new roadmap belongs only to an Extra Large task.
+ * @param {string} sdsDir @param {ReturnType<typeof classifyPlacement>} placement
+ * @returns {Finding[]}
+ */
+const findRoadmapFindings = (sdsDir, placement) => {
+  const isRoadmap = placement.kind === 'task' && ROADMAP_FILE.test(placement.file ?? '');
+  if (!isRoadmap) return [];
+  const taskText = readTextOrNull(path.join(taskFolderOf(sdsDir, placement), TASK_FILE_NAME)) ?? '';
+  return readSize(taskText) === EXTRA_LARGE ? [] : [FINDINGS.roadmapNotExtraLarge];
+};
+
+/**
+ * Problems of a file that does not exist yet: filing work without a map, off the map, outside a task folder or
+ * without its size and risk, a roadmap outside a task folder, and a roadmap of a task that is not Extra Large.
  * @param {SdsFile} sdsFile @param {string | null} textAfter
  * @returns {Finding[]}
  */
 const findPlacementFindings = ({ sdsDir, rel }, textAfter) => {
   const placement = classifyPlacement(rel);
+  return [...findRoadmapFindings(sdsDir, placement), ...findFilingFindings(sdsDir, placement, textAfter)];
+};
+
+/**
+ * @param {string} sdsDir @param {ReturnType<typeof classifyPlacement>} placement @param {string | null} textAfter
+ * @returns {Finding[]}
+ */
+const findFilingFindings = (sdsDir, placement, textAfter) => {
   if (placement.kind === 'misplaced-task') return [FINDINGS.misplacedTaskFile];
+  if (placement.kind === 'misplaced-roadmap') return [FINDINGS.misplacedRoadmap];
   if (placement.kind === 'other') return [];
 
   const isTaskFile = placement.kind === 'task' && placement.file === TASK_FILE_NAME;
@@ -292,10 +350,12 @@ const findPlacementFindings = ({ sdsDir, rel }, textAfter) => {
   const isOffMap = placement.feature !== null && !namesFolder(mapText, placement.feature);
   const isCrossCuttingWithoutMechanism = isTaskFile && placement.feature === null && !hasLabelledLine(textAfter ?? '', CROSS_CUTTING_LABELS);
   const isNamedAfterSource = isTaskFile && SOURCE_WORD.test((placement.task ?? '').replace(TASK_NUMBER_PREFIX, ''));
+  const isWithoutEstimate = isTaskFile && !hasEstimate(textAfter ?? '');
   return [
     isOffMap && placement.feature !== null ? featureNotOnMap(placement.feature) : null,
     isCrossCuttingWithoutMechanism ? FINDINGS.crossCuttingWithoutReason : null,
     isNamedAfterSource ? FINDINGS.sourceName : null,
+    isWithoutEstimate ? FINDINGS.noEstimate : null,
   ].filter((finding) => finding !== null);
 };
 
@@ -325,19 +385,25 @@ export const checkSdsWrite = ({ toolName, toolInput, locations }) => {
   return findings.length === 0 ? null : { rel: sdsFile.rel, findings };
 };
 
+/** What a refusal tells Claude: the reasons, the one-change hint when it applies, the one-or-several checklist. @param {Refusal} refusal */
+export const describeRefusal = ({ rel, findings }) => {
+  const reasons = findings.map((finding) => `- ${finding.message}`).join('\n');
+  const overrideHint = findings.some((finding) => finding.overridable) ? `\n${OVERRIDE_HINT}` : '';
+  return `The SDS write check refused ${rel}, nothing was written:\n${reasons}${overrideHint}\n${CHECKLIST}`;
+};
+
 /**
  * The PreToolUse answer: deny, with the reasons for Claude and one line for the owner. Deny, never ask: in bypass
  * mode an ask is skipped for writes under `.claude/`, where every SDS lives.
  * @param {Refusal} refusal
  */
-export const renderRefusal = ({ rel, findings }) => {
-  const reasons = findings.map((finding) => `- ${finding.message}`).join('\n');
-  const overrideHint = findings.some((finding) => finding.overridable) ? `\n${OVERRIDE_HINT}` : '';
+export const renderRefusal = (refusal) => {
+  const { rel, findings } = refusal;
   return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
-      permissionDecisionReason: `The SDS write check refused ${rel}:\n${reasons}${overrideHint}\n${CHECKLIST}`,
+      permissionDecisionReason: describeRefusal(refusal),
     },
     systemMessage: `SDS refused a write to ${rel}: ${findings.map((finding) => finding.id).join(', ')}.`,
   };

@@ -47,6 +47,9 @@ const reposBlock = (repoLines) => (repoLines.length === 0 ? [] : ['Repositories 
 /** @param {string | null} coreRules */
 const coreBlock = (coreRules) => (coreRules === null ? [] : ['', coreRules.trim()]);
 
+/** The constitution opens the context: it is read before anything else. @param {string | null | undefined} constitution */
+const constitutionBlock = (constitution) => (constitution === null || constitution === undefined ? [] : [constitution.trim(), '']);
+
 /** @param {(string | null)[]} lines */
 const joinLines = (lines) => cutToLength(lines.filter((line) => line !== null).join('\n'), MAX_CONTEXT_LENGTH);
 
@@ -69,18 +72,20 @@ export const renderNotInitialised = ({ indexV1Path, legacySdsDir }) => {
 
 /**
  * Step 1: the SDS still lives inside the repository.
- * @param {{ legacySdsDir: string, entries: string[] | null, knownKey: string | null, repoLines?: string[], coreRules: string | null }} input
+ * @param {{ legacySdsDir: string, entries: string[] | null, knownKey: string | null, repoLines?: string[], coreRules: string | null, constitution?: string | null, writeCommands?: string | null }} input
  */
-export const renderLegacy = ({ legacySdsDir, entries, knownKey, repoLines = [], coreRules }) => {
+export const renderLegacy = ({ legacySdsDir, entries, knownKey, repoLines = [], coreRules, constitution = null, writeCommands = null }) => {
   const migrateNote =
     knownKey === null
       ? 'When the owner wants, /sds:migrate moves it out of the repository to the global SDS folder.'
       : `When the owner wants, /sds:migrate moves it out of the repository; the registry knows this project as "${knownKey}".`;
   return joinLines([
+    ...constitutionBlock(constitution),
     'SDS (Solo Dev System) for this project lives inside the repository (the older layout).',
     `- SDS folder: ${legacySdsDir}`,
     `- Contents: ${describeEntries(entries)}`,
     'Keep using that folder as this project\'s SDS for now. It must never be committed.',
+    ...(writeCommands === null ? [] : [`- ${writeCommands}`]),
     migrateNote,
     ...reposBlock(repoLines),
     ...coreBlock(coreRules),
@@ -98,6 +103,7 @@ export const renderLegacy = ({ legacySdsDir, entries, knownKey, repoLines = [], 
  * @property {string[]} repoLines the project's repositories with their roles, one line each
  * @property {{ path: string, content: string } | null} memoryIndex included when the memory link was created just now
  * @property {string | null} coreRules
+ * @property {string | null} [constitution]
  */
 
 /** @param {FoundContext['memoryIndex']} memoryIndex @param {number} budget */
@@ -110,8 +116,9 @@ const memoryIndexBlock = (memoryIndex, budget) => {
 };
 
 /** Step 6: the project is recognised. @param {FoundContext} context */
-export const renderFound = ({ key, sdsDir, entries, memoryTarget, signalText, notes, repoLines, memoryIndex, coreRules }) => {
+export const renderFound = ({ key, sdsDir, entries, memoryTarget, signalText, notes, repoLines, memoryIndex, coreRules, constitution = null }) => {
   const mainLines = [
+    ...constitutionBlock(constitution),
     `SDS (Solo Dev System) for this project: "${key}", recognised by ${signalText}.`,
     `- SDS folder: ${sdsDir} (outside the repository; never copy or link it into the repository)`,
     `- Contents: ${describeEntries(entries)}`,

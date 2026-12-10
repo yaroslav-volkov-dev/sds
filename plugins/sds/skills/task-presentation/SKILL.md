@@ -1,0 +1,33 @@
+---
+name: task-presentation
+description: The owner's exact format for presenting a task ("презентуй задачу", "презентация задачи", "present the task") and the order of work after it. Use whenever the owner asks to present a task, a phase or the next item of a list, an audit or a set of cards, one by one.
+---
+
+# Presenting a task
+
+A title and three sections; each section is one paragraph of connected text (one or two sentences). No lists, no bullets, no tables, nothing else. Written in the owner's language.
+
+```
+**3/8 — Copying only one's own broker**
+
+**The problem**
+What is wrong and why it is possible at all.
+
+**What it threatens** (a bug) / **What it gives** (a feature)
+What happens in practice: who, how, with what consequences.
+
+**How to do it**
+The options as text, one sentence each, the recommended one first: "I recommend … . Simpler is …, but then … . A narrower option is … ."
+```
+
+- The title is the position in the list and the task's name, never a tracker id.
+- Every sentence is clear to a programmer who has not seen this code; interface parts are named as they are labelled on screen.
+- Too long: the full composition, figures of limits and prices, how the mechanism works, two sentences per option. Too short: a stub like "There are no exchange rates in the product yet".
+- Not in a presentation: what is in and out of scope, the estimate, questions, requests for a branch or a stack, files and lines. Details only when the owner asks about them.
+- Before sending, reread every sentence: is it needed to decide whether to take the task? If not, remove it.
+
+## After the presentation
+
+The owner says "take it" → the agent's questions, one decision per question, the recommended option first → the estimate (size, risk, time, and the Workflow price when a review is due; sds:rules, "Size and risk") → a separate "start" → the work, as its size says.
+
+A task the owner describes himself is not presented: the agent analyses it and proposes a solution, the recommended option first; the rest goes the same way.

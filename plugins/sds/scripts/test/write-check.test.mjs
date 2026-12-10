@@ -3,6 +3,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
+import { resolveLocations } from '../lib/locations.mjs';
+import { checkSdsWrite, renderRefusal } from '../lib/write-check.mjs';
 import { SCRIPT_PATH, createSandbox, runSds, sdsDirFor } from './helpers.mjs';
 
 /** @type {import('./helpers.mjs').Sandbox} */
@@ -30,11 +32,10 @@ const writeSdsFile = (rel, text) => {
 
 const writeMap = () => writeSdsFile('features/index.md', '# Features\n\n| Feature | Folder |\n|---|---|\n| Water | `water/` |\n');
 
-/** @param {string} toolName @param {Record<string, unknown>} toolInput */
+/** The check the plugin's write, append and edit commands run. @param {string} toolName @param {Record<string, unknown>} toolInput */
 const runCheck = (toolName, toolInput) => {
-  const result = runSds({ sandbox, args: ['pre-tool-use'], stdin: JSON.stringify({ tool_name: toolName, tool_input: toolInput }) });
-  assert.equal(result.exitCode, 0);
-  return result.stdout.trim() === '' ? null : JSON.parse(result.stdout);
+  const refusal = checkSdsWrite({ toolName, toolInput, locations: resolveLocations({ CLAUDE_CONFIG_DIR: sandbox.configRoot }) });
+  return refusal === null ? null : renderRefusal(refusal);
 };
 
 /** @param {string} rel @param {string} content */
@@ -48,7 +49,10 @@ const refusedIds = (answer) => {
   return answer.systemMessage.replace(/^.*: /u, '').replace(/\.$/u, '').split(', ');
 };
 
-const ONE_TASK = '# 01 — Water counter\n\n**Status:** planned\n\nThe counter jumps after midnight.\n';
+const ONE_TASK = '# 01 — Water counter\n\n**Status:** planned\n**Size:** Medium · **Risk:** Safe — one screen\n\nThe counter jumps after midnight.\n';
+
+/** @param {string} size */
+const taskOfSize = (size) => `# 01 — Water counter\n\nSize: ${size} · Risk: Sensitive — shared counter\n`;
 
 const BASKET_TASK = [
   '# 02 — Critical audit items',
@@ -117,7 +121,38 @@ describe('the SDS write check', () => {
       'plan-in-task',
       'several-branches',
       'item-number-run',
+      'task-without-estimate',
     ]));
+  });
+
+  test('a new task names its size and risk', () => {
+    writeMap();
+    const withoutEstimate = ONE_TASK.replace(/\*\*Size:\*\*.*\n/u, '');
+    assert.deepEqual(refusedIds(runWrite('features/water/tasks/01-counter/task.md', withoutEstimate)), ['task-without-estimate']);
+    const sizeOnly = `${withoutEstimate}\nSize: Small\n`;
+    assert.deepEqual(refusedIds(runWrite('features/water/tasks/01-counter/task.md', sizeOnly)), ['task-without-estimate']);
+    const inRussian = `${withoutEstimate}\n**Размер:** Extra Large · **Риск:** Critical — ордера\n`;
+    assert.equal(runWrite('features/water/tasks/01-counter/task.md', inRussian), null);
+  });
+
+  test('a roadmap belongs only to an Extra Large task', () => {
+    writeMap();
+    writeSdsFile('features/water/tasks/01-counter/task.md', taskOfSize('Large'));
+    assert.deepEqual(refusedIds(runWrite('features/water/tasks/01-counter/roadmap.md', '# Roadmap\n')), ['roadmap-without-extra-large']);
+    writeSdsFile('features/water/tasks/02-goal/task.md', taskOfSize('Extra Large'));
+    assert.equal(runWrite('features/water/tasks/02-goal/roadmap.md', '# Roadmap\n'), null);
+    assert.equal(runWrite('features/water/tasks/02-goal/roadmaps/sync-2026-12-10.md', '# Roadmap\n'), null);
+    assert.deepEqual(refusedIds(runWrite('cross-cutting/tasks/03-bars/roadmap.md', '# Roadmap\n')), ['roadmap-without-extra-large']);
+  });
+
+  test('a new roadmap outside a task folder is refused, an old one stays editable', () => {
+    writeMap();
+    assert.deepEqual(refusedIds(runWrite('roadmaps/sync-2026-12-10.md', '# Roadmap\n')), ['misplaced-roadmap']);
+    assert.deepEqual(refusedIds(runWrite('features/water/roadmap.md', '# Roadmap\n')), ['misplaced-roadmap']);
+    assert.deepEqual(refusedIds(runWrite('roadmap.md', '# Roadmap\n')), ['misplaced-roadmap']);
+    const oldRoadmap = writeSdsFile('roadmaps/sync-2026-11-01.md', '# Roadmap\n\nPhase 1: planned\n');
+    const statusOnly = runCheck('Edit', { file_path: oldRoadmap, old_string: 'Phase 1: planned', new_string: 'Phase 1: done' });
+    assert.equal(statusOnly, null);
   });
 
   test('the one-change line lifts only the soft checks', () => {
@@ -126,7 +161,7 @@ describe('the SDS write check', () => {
     assert.equal(runWrite('features/water/tasks/01-counter/task.md', softOnly), null);
     const withPlan = `${BASKET_TASK}\nOne change because: it is.\n`;
     const ids = refusedIds(runWrite('features/water/tasks/02-counter/task.md', withPlan));
-    assert.deepEqual(new Set(ids), new Set(['split-table-in-task', 'plan-in-task']));
+    assert.deepEqual(new Set(ids), new Set(['split-table-in-task', 'plan-in-task', 'task-without-estimate']));
   });
 
   test('an Edit counts only the problems it brings in', () => {
@@ -155,7 +190,7 @@ describe('the SDS write check', () => {
 
   test('new files in a task folder that already exists need no map', () => {
     writeSdsFile('cross-cutting/tasks/01-old/task.md', ONE_TASK);
-    assert.equal(runWrite('cross-cutting/tasks/01-old/log.md', '# Log\n'), null);
+    assert.equal(runWrite('cross-cutting/tasks/01-old/logbook.md', '# Log\n'), null);
   });
 
   test('an SDS inside a repository is checked the same way', () => {

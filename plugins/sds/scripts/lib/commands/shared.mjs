@@ -77,11 +77,17 @@ export const readProjectForCommand = (context) => {
   });
 };
 
-/** @param {string} scriptPath */
-export const readCoreRules = (scriptPath) => {
-  const corePath = path.join(path.dirname(scriptPath), '..', 'rules', 'core.md');
-  return fs.existsSync(corePath) ? fs.readFileSync(corePath, 'utf8') : null;
+/** @param {string} scriptPath @param {string} fileName */
+const readRulesFile = (scriptPath, fileName) => {
+  const rulesPath = path.join(path.dirname(scriptPath), '..', 'rules', fileName);
+  return fs.existsSync(rulesPath) ? fs.readFileSync(rulesPath, 'utf8') : null;
 };
+
+/** @param {string} scriptPath */
+export const readCoreRules = (scriptPath) => readRulesFile(scriptPath, 'core.md');
+
+/** The constitution is put above everything else the hook gives a session. @param {string} scriptPath */
+export const readConstitution = (scriptPath) => readRulesFile(scriptPath, 'constitution.md');
 
 /**
  * @typedef {object} MemoryLinkOutcome

@@ -6,9 +6,18 @@ import { sdsDirOf } from '../locations.mjs';
 import { listMergeDirs, readMemoryIndex } from '../memory-link.mjs';
 import { pathsEqual, toCommandPath } from '../normalize.mjs';
 import { readProject, signalsOf } from '../project.mjs';
+import { describeSdsFileCommands } from './sds-file.mjs';
 import { recognizeProject } from '../recognize.mjs';
 import { findProjectEntry, listProjectKeys, loadRegistry, mergeSignals, repoKeyOf, saveRegistry, withProjectEntry, withRepo } from '../registry.mjs';
-import { HOOK_FIRST_COMMIT_TIMEOUT_MS, linkMemory, parseHookInput, readCoreRules, succeed, withoutLegacyMark } from './shared.mjs';
+import {
+  HOOK_FIRST_COMMIT_TIMEOUT_MS,
+  linkMemory,
+  parseHookInput,
+  readConstitution,
+  readCoreRules,
+  succeed,
+  withoutLegacyMark,
+} from './shared.mjs';
 
 /** Link actions after which Claude Code may have read the memory folder before it pointed at the SDS memory. */
 const FRESH_LINK_ACTIONS = new Set(['created', 'replaced', 'moved']);
@@ -109,10 +118,11 @@ const renderFoundProject = ({ registry, recognition, project, context, sessionCw
     entries: listVisibleEntries(sdsDir),
     memoryTarget: memory.target,
     signalText: describeSignal(recognition.signal, recognition.byPath),
-    notes: [...describeMemoryForSession(memory), ...(registryNote === null ? [] : [registryNote]), ...project.warnings],
+    notes: [describeSdsFileCommands(context.scriptPath), ...describeMemoryForSession(memory), ...(registryNote === null ? [] : [registryNote]), ...project.warnings],
     repoLines: describeRepos({ entry: findProjectEntry(latestRegistry, recognition.key), project, scriptPath: context.scriptPath }),
     memoryIndex: memoryIndexContent === null ? null : { path: path.join(memory.target, 'MEMORY.md'), content: memoryIndexContent },
     coreRules: readCoreRules(context.scriptPath),
+    constitution: readConstitution(context.scriptPath),
   });
 };
 
@@ -147,6 +157,8 @@ const buildSessionContext = (context) => {
           ? describeRepos({ entry: findProjectEntry(registry, recognition.key), project, scriptPath: context.scriptPath })
           : [],
       coreRules: readCoreRules(context.scriptPath),
+      constitution: readConstitution(context.scriptPath),
+      writeCommands: describeSdsFileCommands(context.scriptPath),
     });
   }
   switch (recognition.status) {
