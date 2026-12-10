@@ -57,15 +57,22 @@ describe('the task scope check', () => {
     assert.equal(findScopeProblem({ prompt: 'закоммить', answer: 'x'.repeat(5000), commands: [] }), null);
   });
 
-  test('the Stop hook reads the turn from the transcript and blocks only once', () => {
+  test('the Stop hook reads the turn from the transcript, blocks only once, and only in a project with SDS', () => {
+    const repo = createRepo(path.join(sandbox.workRoot, 'app'));
+    writeRegistry(sandbox, { projects: { demo: projectEntry({ firstCommits: firstCommitsOf(repo) }) } });
+    fs.mkdirSync(sdsDirFor(sandbox, 'demo'), { recursive: true });
     const transcriptPath = writeTranscript([userEntry('старый вопрос'), assistantEntry('ok'), userEntry(ANALYSIS), assistantEntry('Около 6 часов.')]);
     /** @param {Record<string, unknown>} extra */
-    const stop = (extra) => runSds({ sandbox, args: ['stop'], stdin: JSON.stringify({ transcript_path: transcriptPath, ...extra }) }).stdout.trim();
+    const stop = (extra) => runSds({ sandbox, args: ['stop'], stdin: JSON.stringify({ transcript_path: transcriptPath, cwd: repo, ...extra }) }).stdout.trim();
     assert.equal(JSON.parse(stop({})).decision, 'block');
     assert.equal(stop({ stop_hook_active: true }), '');
+    assert.equal(stop({ cwd: createRepo(path.join(sandbox.workRoot, 'no-sds')) }), '');
+    const plainFolder = path.join(sandbox.root, 'plain');
+    fs.mkdirSync(plainFolder);
+    assert.equal(stop({ cwd: plainFolder }), '');
 
     const recordedPath = writeTranscript([userEntry(ANALYSIS), assistantEntry('', [RECORDED]), assistantEntry('Около 6 часов.')]);
-    assert.equal(runSds({ sandbox, args: ['stop'], stdin: JSON.stringify({ transcript_path: recordedPath }) }).stdout.trim(), '');
+    assert.equal(runSds({ sandbox, args: ['stop'], stdin: JSON.stringify({ transcript_path: recordedPath, cwd: repo }) }).stdout.trim(), '');
   });
 
   test('the prompt hook gives the scope rule for an analysis in a project with SDS', () => {
