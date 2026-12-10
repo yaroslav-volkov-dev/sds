@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { readFirstCommits } from './first-commits.mjs';
 import { isDirectory } from './fs-utils.mjs';
@@ -16,7 +17,8 @@ import { normalizePath, normalizeRemote, pathsEqual, uniqueValues } from './norm
  * @property {boolean} isShallow
  * @property {boolean} hasCommits
  * @property {string} path            normalized root, the path signal
- * @property {string[]} remotes       normalized origin, or every remote when there is no origin
+ * @property {string[]} remotes       normalized origin, or every remote when there is no origin; for a folder without git,
+ *                                    those of the repositories right inside it
  * @property {import('./git.mjs').RemoteUrl[]} remoteUrls
  * @property {string | null} legacySdsDir SDS kept inside the repository, the older layout
  * @property {FirstCommitState} firstCommitState
@@ -68,6 +70,38 @@ const readRepoFirstCommits = (repo, { locations, now, firstCommitTimeoutMs }) =>
   return { firstCommitState: 'ok', firstCommits: read.firstCommits, warnings: read.cacheWarning ? [read.cacheWarning] : [] };
 };
 
+/** @param {string} folder @returns {string[]} */
+const listNestedRepoDirs = (folder) => {
+  try {
+    return fs
+      .readdirSync(folder)
+      .map((name) => path.join(folder, name))
+      .filter((entryPath) => fs.existsSync(path.join(entryPath, '.git')));
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Signals of the git repositories right inside a folder that is not a repository itself,
+ * such as an Orca workspace holding a worktree of every repository of the project.
+ * @param {string} folder
+ * @param {{ locations: import('./locations.mjs').Locations, now: Date, firstCommitTimeoutMs: number | null }} options
+ * @returns {{ firstCommitState: FirstCommitState, firstCommits: string[], remotes: string[], warnings: string[] }}
+ */
+const readNestedRepoSignals = (folder, options) => {
+  const reads = listNestedRepoDirs(folder)
+    .map((repoDir) => readGitRepo(repoDir))
+    .flatMap((repo) => (repo.isGit ? [{ remotes: selectSignalRemotes(repo.remotes), ...readRepoFirstCommits(repo, options) }] : []));
+  const fullReads = reads.filter((read) => read.firstCommitState === 'ok');
+  return {
+    firstCommitState: fullReads.length > 0 ? 'ok' : 'no-git',
+    firstCommits: uniqueValues(fullReads.flatMap((read) => read.firstCommits)),
+    remotes: uniqueValues(reads.flatMap((read) => read.remotes)),
+    warnings: reads.flatMap((read) => read.warnings),
+  };
+};
+
 /**
  * Everything the plugin knows about the folder a command or session runs in.
  * @param {{ cwd: string, locations: import('./locations.mjs').Locations, now: Date, firstCommitTimeoutMs?: number | null }} input
@@ -77,6 +111,7 @@ export const readProject = ({ cwd, locations, now, firstCommitTimeoutMs = null }
   const absoluteCwd = path.resolve(cwd);
   const repo = readGitRepo(absoluteCwd);
   if (!repo.isGit) {
+    const nested = readNestedRepoSignals(absoluteCwd, { locations, now, firstCommitTimeoutMs });
     return {
       cwd: absoluteCwd,
       isGit: false,
@@ -86,12 +121,12 @@ export const readProject = ({ cwd, locations, now, firstCommitTimeoutMs = null }
       isShallow: false,
       hasCommits: false,
       path: normalizePath(absoluteCwd),
-      remotes: [],
+      remotes: nested.remotes,
       remoteUrls: [],
       legacySdsDir: null,
-      firstCommitState: 'no-git',
-      firstCommits: [],
-      warnings: repo.gitMissing ? ['git is not available, so the folder is recognised by its path only'] : [],
+      firstCommitState: nested.firstCommitState,
+      firstCommits: nested.firstCommits,
+      warnings: repo.gitMissing ? ['git is not available, so the folder is recognised by its path only'] : nested.warnings,
     };
   }
   const firstCommitRead = readRepoFirstCommits(repo, { locations, now, firstCommitTimeoutMs });

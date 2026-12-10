@@ -268,6 +268,37 @@ describe('session-start: folders without git and ignored folders', () => {
     assert.doesNotMatch(result.stdout, /link <key>/);
   });
 
+  test('a folder without git holding worktrees of known repositories is found by them', () => {
+    const api = createRepo(workPath('api'));
+    const app = createRepo(workPath('app'));
+    const workspace = workPath('workspace');
+    fs.mkdirSync(workspace);
+    git(api, 'worktree', 'add', '-q', '-b', 'task', path.join(workspace, 'api'));
+    git(app, 'worktree', 'add', '-q', '-b', 'task', path.join(workspace, 'app'));
+    writeRegistry(sandbox, {
+      projects: { alpha: projectEntry({ firstCommits: [...firstCommitsOf(api), ...firstCommitsOf(app)] }) },
+    });
+    const result = runSessionStart(sandbox, workspace);
+    assert.match(result.stdout, /"alpha", recognised by the repository's first commit/);
+    assert.doesNotMatch(result.stdout, /AskUserQuestion/);
+    assert.ok(isLinkTo(memoryDirFor(sandbox, workspace), memoryTargetFor(sandbox, 'alpha')));
+  });
+
+  test('a folder without git holding repositories of two projects offers only those two', () => {
+    const workspace = workPath('workspace');
+    const alphaRepo = createRepo(path.join(workspace, 'alpha'));
+    const betaRepo = createRepo(path.join(workspace, 'beta'));
+    writeRegistry(sandbox, {
+      projects: {
+        alpha: projectEntry({ firstCommits: firstCommitsOf(alphaRepo) }),
+        beta: projectEntry({ firstCommits: firstCommitsOf(betaRepo) }),
+        gamma: projectEntry(),
+      },
+    });
+    const result = runSessionStart(sandbox, workspace);
+    assert.match(result.stdout, /several SDS projects \(alpha, beta\)/);
+  });
+
   test('an ignored folder prints nothing at all', () => {
     const repo = createRepo(workPath('scratch'));
     writeRegistry(sandbox, {
