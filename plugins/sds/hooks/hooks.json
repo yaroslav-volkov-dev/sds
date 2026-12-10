@@ -6,7 +6,10 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/sds.mjs", "session-start"],
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/sds.mjs",
+              "session-start"
+            ],
             "timeout": 10
           }
         ]
@@ -18,7 +21,10 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/sds.mjs", "prompt-context"],
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/sds.mjs",
+              "prompt-context"
+            ],
             "timeout": 10
           }
         ]
@@ -31,7 +37,25 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/sds.mjs", "pre-tool-use"],
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/sds.mjs",
+              "pre-tool-use"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/sds.mjs",
+              "stop"
+            ],
             "timeout": 10
           }
         ]

@@ -3,6 +3,7 @@ import { sdsDirOf } from '../locations.mjs';
 import { readProject } from '../project.mjs';
 import { recognizeProject } from '../recognize.mjs';
 import { loadRegistry } from '../registry.mjs';
+import { isTaskAnalysis, SCOPE_RULE } from '../scope.mjs';
 import { searchSds } from '../sds-search.mjs';
 import { HOOK_FIRST_COMMIT_TIMEOUT_MS, parseHookInput, succeed } from './shared.mjs';
 
@@ -27,19 +28,26 @@ const findSdsDir = ({ cwd, locations, now }) => {
 };
 
 /** @param {string} sdsDir @param {string[]} lines */
-const renderContext = (sdsDir, lines) => ({
+const linesBlock = (sdsDir, lines) =>
+  lines.length === 0
+    ? []
+    : [
+        `SDS lines this message may be about (paths inside ${sdsDir}). For anything about the project's history, decisions, tasks or who did what, open these files and answer from them, not from memory:`,
+        ...lines,
+      ];
+
+/** @param {string} sdsDir @param {string[]} lines @param {boolean} withScopeRule */
+const renderContext = (sdsDir, lines, withScopeRule) => ({
   hookSpecificOutput: {
     hookEventName: 'UserPromptSubmit',
-    additionalContext: [
-      `SDS lines this message may be about (paths inside ${sdsDir}). For anything about the project's history, decisions, tasks or who did what, open these files and answer from them, not from memory:`,
-      ...lines,
-    ].join('\n'),
+    additionalContext: [...(withScopeRule ? [SCOPE_RULE] : []), ...linesBlock(sdsDir, lines)].join('\n'),
   },
 });
 
 /**
- * Hook mode on every message of the owner: puts the SDS lines the message is about into the agent's context.
- * Silent when there is no SDS or nothing matches; its own failure never blocks the message.
+ * Hook mode on every message of the owner: puts the SDS lines the message is about into the agent's context, and the
+ * task scope rule when the message asks to analyse, present or estimate a task.
+ * Silent when there is no SDS or nothing applies; its own failure never blocks the message.
  * @param {import('./shared.mjs').CommandContext} context
  * @returns {import('./shared.mjs').CommandResult}
  */
@@ -52,7 +60,9 @@ export const runPromptContext = (context) => {
     const sdsDir = findSdsDir({ cwd, locations: context.locations, now: context.now });
     if (sdsDir === null) return succeed('');
     const lines = searchSds({ sdsDir, prompt });
-    return succeed(lines.length === 0 ? '' : JSON.stringify(renderContext(sdsDir, lines)));
+    const withScopeRule = isTaskAnalysis(prompt);
+    const isSilent = lines.length === 0 && !withScopeRule;
+    return succeed(isSilent ? '' : JSON.stringify(renderContext(sdsDir, lines, withScopeRule)));
   } catch {
     return succeed('');
   }
