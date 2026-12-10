@@ -39,6 +39,7 @@ A local copy works too: `/plugin marketplace add ./path/to/sds`. From a shell: `
 | `sds:rules` | The full SDS rules; Claude loads them before writing SDS files and before estimating a task |
 | `sds:task-presentation` | How a task is presented to the owner, and the order of work after it |
 | `sds:roadmap` | The phased plan of an Extra Large task |
+| `sds:git` | Commits, branches and pull requests: the ticket prefix from SDS, merge and never rebase |
 | `sds:review` | A review that only reports, and going through its findings with the owner |
 
 ## How a project is recognised
