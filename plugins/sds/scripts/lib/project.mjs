@@ -11,6 +11,7 @@ import { normalizePath, normalizeRemote, pathsEqual, uniqueValues } from './norm
  * @typedef {object} Project
  * @property {string} cwd
  * @property {boolean} isGit
+ * @property {boolean} hasNestedRepos a folder without git holding git repositories right inside it: the project's shared folder
  * @property {boolean} gitMissing
  * @property {string} root            main repository root for git, the folder itself otherwise
  * @property {string | null} toplevel root of the current working tree
@@ -87,7 +88,7 @@ const listNestedRepoDirs = (folder) => {
  * such as an Orca workspace holding a worktree of every repository of the project.
  * @param {string} folder
  * @param {{ locations: import('./locations.mjs').Locations, now: Date, firstCommitTimeoutMs: number | null }} options
- * @returns {{ firstCommitState: FirstCommitState, firstCommits: string[], remotes: string[], warnings: string[] }}
+ * @returns {{ repoCount: number, firstCommitState: FirstCommitState, firstCommits: string[], remotes: string[], warnings: string[] }}
  */
 const readNestedRepoSignals = (folder, options) => {
   const reads = listNestedRepoDirs(folder)
@@ -95,6 +96,7 @@ const readNestedRepoSignals = (folder, options) => {
     .flatMap((repo) => (repo.isGit ? [{ remotes: selectSignalRemotes(repo.remotes), ...readRepoFirstCommits(repo, options) }] : []));
   const fullReads = reads.filter((read) => read.firstCommitState === 'ok');
   return {
+    repoCount: reads.length,
     firstCommitState: fullReads.length > 0 ? 'ok' : 'no-git',
     firstCommits: uniqueValues(fullReads.flatMap((read) => read.firstCommits)),
     remotes: uniqueValues(reads.flatMap((read) => read.remotes)),
@@ -115,6 +117,7 @@ export const readProject = ({ cwd, locations, now, firstCommitTimeoutMs = null }
     return {
       cwd: absoluteCwd,
       isGit: false,
+      hasNestedRepos: nested.repoCount > 0,
       gitMissing: repo.gitMissing,
       root: absoluteCwd,
       toplevel: null,
@@ -133,6 +136,7 @@ export const readProject = ({ cwd, locations, now, firstCommitTimeoutMs = null }
   return {
     cwd: absoluteCwd,
     isGit: true,
+    hasNestedRepos: false,
     gitMissing: false,
     root: repo.mainRoot,
     toplevel: repo.toplevel,

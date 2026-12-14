@@ -77,6 +77,25 @@ export const readProjectForCommand = (context) => {
   });
 };
 
+/**
+ * SDS projects that hold the repositories inside the project's shared folder, found by their first commits and remotes.
+ * Linking or ignoring the shared folder takes those signals, and the repositories' roles, away from such a project.
+ * @param {import('../registry.mjs').Registry} registry
+ * @param {import('../project.mjs').Project} project
+ */
+export const listNestedRepoOwners = (registry, project) => {
+  if (!project.hasNestedRepos) return [];
+  const signals = signalsOf(project);
+  return Object.entries(registry.projects)
+    .filter(
+      ([, entry]) =>
+        entry.firstCommits.some((commit) => signals.firstCommits.includes(commit)) ||
+        entry.remotes.some((remote) => signals.remotes.includes(remote)),
+    )
+    .map(([key]) => key)
+    .sort((left, right) => left.localeCompare(right));
+};
+
 /** @param {string} scriptPath @param {string} fileName */
 const readRulesFile = (scriptPath, fileName) => {
   const rulesPath = path.join(path.dirname(scriptPath), '..', 'rules', fileName);

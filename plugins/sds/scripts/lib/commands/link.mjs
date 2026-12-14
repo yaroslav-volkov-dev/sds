@@ -3,7 +3,7 @@ import { SdsError } from '../errors.mjs';
 import { memoryTargetOf, sdsDirOf } from '../locations.mjs';
 import { isValidKey, KEY_RULES } from '../normalize.mjs';
 import { createProjectEntry, findProjectEntry, listProjectKeys, requireRegistry, withProjectEntry } from '../registry.mjs';
-import { attachProject, describeAttachment, readProjectForCommand, succeed } from './shared.mjs';
+import { attachProject, describeAttachment, listNestedRepoOwners, readProjectForCommand, succeed } from './shared.mjs';
 
 const USAGE = 'link <key> | link --new <key> [--cwd <dir>]';
 
@@ -38,6 +38,12 @@ export const runLink = (context) => {
   if (!isNew && existingEntry === null) throw new SdsError(describeUnknownKey(key, registry));
 
   const project = readProjectForCommand(context);
+  const otherOwners = listNestedRepoOwners(registry, project).filter((owner) => owner !== key);
+  if (otherOwners.length > 0) {
+    throw new SdsError(
+      `${project.root} is the project's shared folder and its repositories belong to SDS project ${otherOwners.join(', ')}: linking it to "${key}" would take their remotes and roles away. Link it to ${otherOwners.join(' or ')}, or link each repository with --cwd <path to the repository>.`,
+    );
+  }
   const sdsDir = sdsDirOf(locations, key);
   if (isNew) {
     fs.mkdirSync(sdsDir, { recursive: true });

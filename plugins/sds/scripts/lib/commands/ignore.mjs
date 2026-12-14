@@ -1,6 +1,7 @@
 import { signalsOf } from '../project.mjs';
 import { detachLocationSignals, mergeSignals, requireRegistry, saveRegistry } from '../registry.mjs';
-import { assertNoPositionals, readProjectForCommand, succeed } from './shared.mjs';
+import { SdsError } from '../errors.mjs';
+import { assertNoPositionals, listNestedRepoOwners, readProjectForCommand, succeed } from './shared.mjs';
 
 /**
  * Remembers the folder as "no SDS here"; session-start stays silent for it afterwards.
@@ -12,6 +13,12 @@ export const runIgnore = (context) => {
   const { locations, now } = context;
   const registry = requireRegistry(locations.registryPath);
   const project = readProjectForCommand(context);
+  const owners = listNestedRepoOwners(registry, project);
+  if (owners.length > 0) {
+    throw new SdsError(
+      `${project.root} is the project's shared folder and its repositories belong to SDS project ${owners.join(', ')}: marking it "no SDS" would take their remotes and roles away. Run ignore --cwd <path to the repository> in each repository instead.`,
+    );
+  }
   const signals = signalsOf(project);
   const isSameFolder = (/** @type {import('../registry.mjs').IgnoredEntry} */ entry) =>
     entry.paths.includes(project.path) || entry.remotes.some((remote) => signals.remotes.includes(remote));

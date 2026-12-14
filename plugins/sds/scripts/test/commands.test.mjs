@@ -328,6 +328,66 @@ describe('role', () => {
     assert.equal(readRegistry(sandbox).projects.shop.repos['github.com/acme/app'].path, movedApp);
   });
 
+  /** A folder without git holding two repositories of one project, both with roles. */
+  const setUpSharedFolder = () => {
+    writeRegistry(sandbox);
+    const folder = workPath('shop');
+    const app = createRepo(path.join(folder, 'app'), { remote: 'https://github.com/acme/app.git' });
+    const api = createRepo(path.join(folder, 'api'), { remote: 'https://github.com/acme/api.git' });
+    assert.equal(sds(['link', '--new', 'shop'], app).exitCode, 0);
+    assert.equal(sds(['link', 'shop'], api).exitCode, 0);
+    assert.equal(sds(['role', 'mobile app'], app).exitCode, 0);
+    assert.equal(sds(['role', 'backend'], api).exitCode, 0);
+    return { folder, app, api };
+  };
+
+  test('a session in the shared folder of the project keeps the paths of its repositories', () => {
+    const { folder, app, api } = setUpSharedFolder();
+    const context = runSessionStart(sandbox, folder).stdout;
+    assert.deepEqual(readRegistry(sandbox).projects.shop.repos, {
+      'github.com/acme/app': { role: 'mobile app', path: app },
+      'github.com/acme/api': { role: 'backend', path: api },
+    });
+    assert.match(context, /shared folder, not a repository/);
+    assert.ok(context.includes(`- mobile app: ${app}, github.com/acme/app`));
+    assert.ok(context.includes(`- backend: ${api}, github.com/acme/api`));
+    assert.doesNotMatch(context, /\(this repository\)/);
+    assert.doesNotMatch(context, /has no role yet/);
+  });
+
+  test('role in the shared folder of the project asks for --cwd', () => {
+    const { folder } = setUpSharedFolder();
+    const result = sds(['role', 'backend'], folder);
+    assert.equal(result.exitCode, 1);
+    assert.match(result.stderr, /shared folder, not a repository: run role with --cwd/);
+  });
+
+  test('ignore and link to another key in the shared folder of the project keep its repositories', () => {
+    const { folder } = setUpSharedFolder();
+    writeRegistry(sandbox, { projects: { ...readRegistry(sandbox).projects, other: projectEntry() } });
+    const before = readRegistry(sandbox);
+
+    const ignored = sds(['ignore'], folder);
+    assert.equal(ignored.exitCode, 1);
+    assert.match(ignored.stderr, /belong to SDS project shop: marking it "no SDS" would take their remotes and roles away/);
+    const linkedOther = sds(['link', 'other'], folder);
+    assert.equal(linkedOther.exitCode, 1);
+    assert.match(linkedOther.stderr, /belong to SDS project shop: linking it to "other"/);
+    assert.equal(sds(['link', '--new', 'fresh'], folder).exitCode, 1);
+    assert.deepEqual(readRegistry(sandbox), before);
+
+    assert.equal(sds(['link', 'shop'], folder).exitCode, 0);
+    assert.equal(Object.keys(readRegistry(sandbox).projects.shop.repos ?? {}).length, 2);
+  });
+
+  test('a second clone of the same remote does not take the path of the first', () => {
+    const { app } = setUpShop();
+    sds(['role', 'mobile app'], app);
+    const secondClone = createRepo(workPath('app-copy'), { remote: 'https://github.com/acme/app.git' });
+    runSessionStart(sandbox, secondClone);
+    assert.equal(readRegistry(sandbox).projects.shop.repos['github.com/acme/app'].path, app);
+  });
+
   test('needs a role and a linked folder', () => {
     writeRegistry(sandbox);
     const repo = createRepo(workPath('loose'));

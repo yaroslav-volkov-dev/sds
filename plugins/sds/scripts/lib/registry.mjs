@@ -124,9 +124,10 @@ const readRepos = (value) =>
 
 /**
  * A repository is known by its remote, which survives a move; a folder without a remote, by its path.
- * @param {{ remotes: string[], path: string }} project
+ * A folder without git is always known by its path: its remotes are those of the repositories inside it.
+ * @param {{ isGit: boolean, remotes: string[], path: string }} project
  */
-export const repoKeyOf = (project) => project.remotes[0] ?? `path:${project.path}`;
+export const repoKeyOf = (project) => (project.isGit ? project.remotes[0] : undefined) ?? `path:${project.path}`;
 
 /** @param {ProjectEntry} entry @param {string} repoKey @param {RepoInfo} info @returns {ProjectEntry} */
 export const withRepo = (entry, repoKey, info) => ({ ...entry, repos: { ...(entry.repos ?? {}), [repoKey]: info } });

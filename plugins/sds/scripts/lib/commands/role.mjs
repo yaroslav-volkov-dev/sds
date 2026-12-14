@@ -15,6 +15,9 @@ export const runRole = (context) => {
   if (role === '') throw new SdsError(`Usage: ${USAGE}`);
   const registry = requireRegistry(context.locations.registryPath);
   const project = readProjectForCommand(context);
+  if (project.hasNestedRepos) {
+    throw new SdsError(`${project.root} is the project's shared folder, not a repository: run role with --cwd <path to the repository>.`);
+  }
   const recognition = recognizeProject(registry, project);
   if (recognition.status !== 'found') {
     throw new SdsError(`${project.root} is not linked to an SDS project: link it first (/sds:link).`);

@@ -88,9 +88,16 @@ const buildStatusReport = (context) => {
   };
 };
 
-/** @param {import('../registry.mjs').ProjectEntry | null} entry @param {import('../project.mjs').Project} project */
+/**
+ * In the project's shared folder no repository is the current one.
+ * @param {import('../registry.mjs').ProjectEntry | null} entry @param {import('../project.mjs').Project} project
+ */
 const listRepos = (entry, project) =>
-  Object.entries(entry?.repos ?? {}).map(([repoKey, info]) => ({ repoKey, ...info, isCurrent: repoKey === repoKeyOf(project) }));
+  Object.entries(entry?.repos ?? {}).map(([repoKey, info]) => ({
+    repoKey,
+    ...info,
+    isCurrent: !project.hasNestedRepos && repoKey === repoKeyOf(project),
+  }));
 
 /**
  * @param {import('../recognize.mjs').Recognition | null} recognition

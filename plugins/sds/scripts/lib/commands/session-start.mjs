@@ -31,31 +31,40 @@ const dropStaleLegacyMark = (entry) =>
 
 /**
  * A repository moved since the last session: its role keeps pointing at where it is now.
+ * Another clone of the same remote does not take the path while the recorded folder still holds a repository.
  * @param {import('../registry.mjs').ProjectEntry} entry @param {import('../project.mjs').Project} project
  */
 const withCurrentRepoPath = (entry, project) => {
   const repoKey = repoKeyOf(project);
   const info = entry.repos?.[repoKey];
-  const isPathCurrent = info === undefined || pathsEqual(info.path, project.root);
+  const isPathCurrent =
+    info === undefined || pathsEqual(info.path, project.root) || fs.existsSync(path.join(info.path, '.git'));
   return isPathCurrent ? entry : withRepo(entry, repoKey, { ...info, path: project.root });
 };
 
+/** @param {import('../project.mjs').Project} project */
+const describeSharedFolder = (project) =>
+  project.hasNestedRepos
+    ? [`This folder (${project.root}) is the project's shared folder, not a repository: the repositories are inside it. To give one a role, run role with --cwd <repository path>.`]
+    : [];
+
 /**
  * Lines for the project's repositories, and how to give this one a role when the project has others.
+ * In the project's shared folder none of them is this one.
  * @param {{ entry: import('../registry.mjs').ProjectEntry | null, project: import('../project.mjs').Project, scriptPath: string }} input
  */
 const describeRepos = ({ entry, project, scriptPath }) => {
   const repos = Object.entries(entry?.repos ?? {});
   const currentKey = repoKeyOf(project);
   const repoLines = repos.map(([repoKey, info]) => {
-    const thisMark = repoKey === currentKey ? ' (this repository)' : '';
+    const thisMark = !project.hasNestedRepos && repoKey === currentKey ? ' (this repository)' : '';
     const remoteNote = repoKey.startsWith('path:') ? '' : `, ${repoKey}`;
     return `- ${info.role}${thisMark}: ${info.path}${remoteNote}`;
   });
   const hasOtherRepos = repos.some(([repoKey]) => repoKey !== currentKey);
   const hasOwnRole = repos.some(([repoKey]) => repoKey === currentKey);
   const roleNote =
-    hasOtherRepos && !hasOwnRole
+    hasOtherRepos && !hasOwnRole && !project.hasNestedRepos
       ? [`- This repository (${project.root}) has no role yet: ask the owner what it is and run node "${toCommandPath(scriptPath)}" role "<role>".`]
       : [];
   return [...repoLines, ...roleNote];
@@ -118,7 +127,7 @@ const renderFoundProject = ({ registry, recognition, project, context, sessionCw
     entries: listVisibleEntries(sdsDir),
     memoryTarget: memory.target,
     signalText: describeSignal(recognition.signal, recognition.byPath),
-    notes: [describeSdsFileCommands(context.scriptPath), ...describeMemoryForSession(memory), ...(registryNote === null ? [] : [registryNote]), ...project.warnings],
+    notes: [describeSdsFileCommands(context.scriptPath), ...describeSharedFolder(project), ...describeMemoryForSession(memory), ...(registryNote === null ? [] : [registryNote]), ...project.warnings],
     repoLines: describeRepos({ entry: findProjectEntry(latestRegistry, recognition.key), project, scriptPath: context.scriptPath }),
     memoryIndex: memoryIndexContent === null ? null : { path: path.join(memory.target, 'MEMORY.md'), content: memoryIndexContent },
     coreRules: readCoreRules(context.scriptPath),
