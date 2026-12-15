@@ -135,6 +135,33 @@ const renderFoundProject = ({ registry, recognition, project, context, sessionCw
   });
 };
 
+/** The plugin's name in its own marketplace.json and plugin.json. */
+const PLUGIN_NAME = 'sds';
+
+/** @param {string} filePath @returns {any} */
+const readJsonOrNull = (filePath) => {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The source of this plugin: a marketplace that lists it, or the plugin's own folder. Its records are the code
+ * itself, so it is no SDS project and needs no question.
+ * @param {import('../project.mjs').Project} project
+ */
+const isPluginSource = (project) =>
+  [project.toplevel, project.root]
+    .filter((root) => root !== null)
+    .some((root) => {
+      const marketplace = readJsonOrNull(path.join(root, '.claude-plugin', 'marketplace.json'));
+      const plugin = readJsonOrNull(path.join(root, '.claude-plugin', 'plugin.json'));
+      const listsPlugin = Array.isArray(marketplace?.plugins) && marketplace.plugins.some((entry) => entry?.name === PLUGIN_NAME);
+      return listsPlugin || plugin?.name === PLUGIN_NAME;
+    });
+
 /** @param {import('./shared.mjs').CommandContext} context */
 const buildSessionContext = (context) => {
   const { locations, now } = context;
@@ -174,6 +201,7 @@ const buildSessionContext = (context) => {
     case 'ignored':
       return '';
     case 'unknown':
+      if (isPluginSource(project)) return '';
       return renderUnknown({
         reason: recognition.reason,
         candidates: recognition.candidates,

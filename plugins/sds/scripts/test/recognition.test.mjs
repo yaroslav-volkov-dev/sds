@@ -299,6 +299,20 @@ describe('session-start: folders without git and ignored folders', () => {
     assert.match(result.stdout, /several SDS projects \(alpha, beta\)/);
   });
 
+  test("the plugin's own repository is not offered for linking", () => {
+    const repo = createRepo(workPath('sds'));
+    writeRegistry(sandbox, { projects: { alpha: projectEntry() } });
+    fs.mkdirSync(path.join(repo, '.claude-plugin'));
+    fs.writeFileSync(path.join(repo, '.claude-plugin', 'marketplace.json'), JSON.stringify({ name: 'sds', plugins: [{ name: 'other' }] }));
+    assert.match(runSessionStart(sandbox, repo).stdout, /not linked to an SDS project/);
+    fs.writeFileSync(path.join(repo, '.claude-plugin', 'marketplace.json'), JSON.stringify({ name: 'sds', plugins: [{ name: 'sds', source: './plugins/sds' }] }));
+    assert.equal(runSessionStart(sandbox, repo).stdout, '');
+    const pluginFolder = path.join(repo, 'plugins', 'sds');
+    fs.mkdirSync(path.join(pluginFolder, '.claude-plugin'), { recursive: true });
+    fs.writeFileSync(path.join(pluginFolder, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'sds' }));
+    assert.equal(runSessionStart(sandbox, pluginFolder).stdout, '');
+  });
+
   test('an ignored folder prints nothing at all', () => {
     const repo = createRepo(workPath('scratch'));
     writeRegistry(sandbox, {
