@@ -258,14 +258,24 @@ describe('session-start: folders without git and ignored folders', () => {
     assert.ok(isLinkTo(memoryDirFor(sandbox, folder), memoryTargetFor(sandbox, 'notes')));
   });
 
-  test('an unknown folder without git asks, giving the reason', () => {
+  test('an unknown folder without git asks only if Claude sees a project in it, giving the reason', () => {
     const folder = workPath('notes');
     fs.mkdirSync(folder);
     writeRegistry(sandbox);
     const result = runSessionStart(sandbox, folder);
     assert.match(result.stdout, /not a git repository/);
+    assert.match(result.stdout, /It may be no project at all .* Otherwise say nothing about SDS/);
+    assert.match(result.stdout, /For a project: before any other work, ask the owner ONE question/);
     assert.match(result.stdout, /no SDS projects on this machine yet/);
     assert.doesNotMatch(result.stdout, /link <key>/);
+  });
+
+  test('an unknown git repository is asked about without looking first', () => {
+    const repo = createRepo(workPath('app'));
+    writeRegistry(sandbox, { projects: { alpha: projectEntry() } });
+    const result = runSessionStart(sandbox, repo);
+    assert.match(result.stdout, /^Before any other work, ask the owner ONE question/m);
+    assert.doesNotMatch(result.stdout, /It may be no project at all/);
   });
 
   test('a folder without git holding worktrees of known repositories is found by them', () => {

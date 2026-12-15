@@ -143,10 +143,11 @@ const rankKeys = (keys, folderName) => {
 };
 
 /**
- * Step 7: ask the owner one question, then run one command.
- * @param {{ reason: import('./recognize.mjs').UnknownReason, candidates: string[], keys: string[], root: string, folderName: string, scriptPath: string }} input
+ * Step 7: ask the owner one question, then run one command. A folder that is no repository may be no project at all
+ * (Downloads, the desktop): Claude looks at it first and asks only about a project.
+ * @param {{ reason: import('./recognize.mjs').UnknownReason, candidates: string[], keys: string[], root: string, folderName: string, scriptPath: string, mayBeNoProject?: boolean }} input
  */
-export const renderUnknown = ({ reason, candidates, keys, root, folderName, scriptPath }) => {
+export const renderUnknown = ({ reason, candidates, keys, root, folderName, scriptPath, mayBeNoProject = false }) => {
   const command = `node "${toCommandPath(scriptPath)}"`;
   const cwdOption = `--cwd "${toCommandPath(root)}"`;
   const offeredKeys = candidates.length > 0 ? candidates : rankKeys(keys, folderName);
@@ -157,7 +158,10 @@ export const renderUnknown = ({ reason, candidates, keys, root, folderName, scri
   return joinLines([
     `SDS (Solo Dev System) plugin: this folder (${root}) is not linked to an SDS project, because ${describeUnknownReason(reason, candidates)}.`,
     '',
-    'Before any other work, ask the owner ONE question with the AskUserQuestion tool: "Which SDS project does this folder belong to?", with that reason in the question text. Options:',
+    mayBeNoProject
+      ? 'It may be no project at all (Downloads, the desktop, a folder of documents or media). First look at what is in it, and decide yourself: only when it holds the code or the working files of a product, an app, a site or a piece of work for a client, ask the question below. Otherwise say nothing about SDS, ask nothing and run nothing.'
+      : null,
+    `${mayBeNoProject ? 'For a project: before' : 'Before'} any other work, ask the owner ONE question with the AskUserQuestion tool: "Which SDS project does this folder belong to?", with that reason in the question text. Options:`,
     keyLine,
     '- "New project": then ask for a short key (lowercase letters, digits and dashes, 1-64 characters, no dash at either end), suggesting one from the folder or repository name;',
     '- "No SDS for this project".',

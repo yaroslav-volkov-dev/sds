@@ -52,7 +52,7 @@ Whenever a session starts, resumes, is cleared or compacted, a hook checks in th
 3. **A shallow clone, no commits yet, or rewritten history**: the repository address (`origin`, else any remote), then the folder path.
 4. **Not a git repository**: the folder path.
 
-Once a project is found, the hook remembers its current commits, address and path, so the next move, rename or full clone is recognised without asking. When nothing matches, Claude asks you once. A folder you marked "no SDS here" stays silent.
+Once a project is found, the hook remembers its current commits, address and path, so the next move, rename or full clone is recognised without asking. When nothing matches, Claude asks you once; in a folder that is not a git repository it first looks at what is inside and asks only if it sees a project, so Downloads or the desktop stay silent. A folder you marked "no SDS here" stays silent too.
 
 All of this lives in `~/.claude/sds/registry.json`; first commits of large repositories are cached in `~/.claude/sds/.cache.json`. When `CLAUDE_CONFIG_DIR` is set, it is used instead of `~/.claude`.
 

@@ -209,6 +209,7 @@ const buildSessionContext = (context) => {
         root: project.root,
         folderName: path.basename(project.root),
         scriptPath: context.scriptPath,
+        mayBeNoProject: !project.isGit && recognition.reason !== 'ambiguous',
       });
     case 'found':
       return renderFoundProject({ registry, recognition, project, context, sessionCwd, transcriptPath });
