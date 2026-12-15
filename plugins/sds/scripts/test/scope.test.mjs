@@ -115,6 +115,6 @@ describe('the task scope check', () => {
     /** @param {string} prompt */
     const context = (prompt) => runSds({ sandbox, args: ['prompt-context'], stdin: JSON.stringify({ prompt, cwd: repo }) }).stdout.trim();
     assert.match(JSON.parse(context(ANALYSIS)).hookSpecificOutput.additionalContext, /check its whole scope yourself/u);
-    assert.equal(context('закоммить'), '');
+    assert.doesNotMatch(JSON.parse(context('закоммить')).hookSpecificOutput.additionalContext, /check its whole scope yourself/u);
   });
 });

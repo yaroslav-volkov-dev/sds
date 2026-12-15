@@ -28,7 +28,7 @@ Look at types, error handling, naming, duplication, needless complexity and brea
 ## Going through the findings
 
 1. Findings in order of risk: Critical first, then Sensitive, then Safe.
-2. Each finding is its own question (AskUserQuestion): what is wrong in one or two sentences, and really different options, at least "fix" and "leave as is", the recommended one first. The next question only after the previous one is answered. An answer applies to exactly that finding.
+2. Each finding is its own question (AskUserQuestion): what is wrong in one or two sentences, clear without the agent's context (the SDS rule given with every message of the owner), and really different options, at least "fix" and "leave as is", the recommended one first. The next question only after the previous one is answered. An answer applies to exactly that finding.
 3. The owner answers all findings first. Then the agent fixes every approved one, with several agents in parallel where the fixes are independent.
 4. After the fixes: lint and build, if the project has them.
 5. The result goes to the task's `logbook.md` in one line, with the findings left as they are and why: `Review: 2 Critical, 3 Safe fixed; 1 Sensitive · Large moved to task 04; 1 Safe left (the owner: not worth it)`.

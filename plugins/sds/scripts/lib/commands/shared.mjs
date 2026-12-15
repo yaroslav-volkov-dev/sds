@@ -108,6 +108,9 @@ export const readCoreRules = (scriptPath) => readRulesFile(scriptPath, 'core.md'
 /** The constitution is put above everything else the hook gives a session. @param {string} scriptPath */
 export const readConstitution = (scriptPath) => readRulesFile(scriptPath, 'constitution.md');
 
+/** How to write to the owner: given with every message, where the session context has no room left. @param {string} scriptPath */
+export const readOwnerTextRule = (scriptPath) => readRulesFile(scriptPath, 'owner-text.md');
+
 /**
  * @typedef {object} MemoryLinkOutcome
  * @property {string} target

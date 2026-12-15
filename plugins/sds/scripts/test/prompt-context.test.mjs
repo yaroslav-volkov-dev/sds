@@ -41,8 +41,12 @@ const contextFor = (prompt, cwd = repo) => {
   return answer.hookSpecificOutput.additionalContext;
 };
 
-/** @param {string | null} context */
-const foundLines = (context) => (context ?? '').split('\n').slice(1);
+/** The SDS lines after their heading. @param {string | null} context */
+const foundLines = (context) => {
+  const lines = (context ?? '').split('\n');
+  const heading = lines.findIndex((line) => line.startsWith('SDS lines this message may be about'));
+  return heading === -1 ? [] : lines.slice(heading + 1);
+};
 
 describe('the SDS prompt context', () => {
   test('finds English logbook lines for a Russian word through the dictionary', () => {
@@ -78,10 +82,14 @@ describe('the SDS prompt context', () => {
     assert.ok(found.every((line) => line.length <= 200));
   });
 
-  test('stays silent when nothing matches, on short answers and outside a known project', () => {
+  test('gives only the rule on writing to the owner when nothing matches, and stays silent outside a known project', () => {
     writeSdsFile('logbook.md', '## 2026-11-20 — Backend PRs merged\n');
-    assert.equal(contextFor('да'), null);
-    assert.equal(contextFor('погода сегодня'), null);
+    for (const prompt of ['да', 'погода сегодня']) {
+      const context = contextFor(prompt);
+      assert.match(context ?? '', /^\*\*Clear without the agent's context\.\*\*/u);
+      assert.match(context ?? '', /«Вимкнути» button on the «Пристрої» page/u);
+      assert.deepEqual(foundLines(context), []);
+    }
     const stranger = createRepo(path.join(sandbox.workRoot, 'other'));
     assert.equal(contextFor('backend', stranger), null);
   });

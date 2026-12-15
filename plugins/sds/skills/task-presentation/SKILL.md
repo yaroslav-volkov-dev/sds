@@ -21,7 +21,7 @@ The options as text, one sentence each, the recommended one first: "I recommend 
 ```
 
 - The title is the position in the list and the task's name, never a tracker id.
-- Every sentence is clear to a programmer who has not seen this code; interface parts are named as they are labelled on screen.
+- Every sentence is clear to a programmer who has not seen this code or this screen: interface parts and internal names as in "Clear without the agent's context" (the SDS rule given with every message of the owner).
 - Too long: the full composition, figures of limits and prices, how the mechanism works, two sentences per option. Too short: a stub like "There are no exchange rates in the product yet".
 - Not in a presentation: what is in and out of scope, the estimate, questions, requests for a branch or a stack, files and lines. Details only when the owner asks about them.
 - Before sending, reread every sentence: is it needed to decide whether to take the task? If not, remove it.
