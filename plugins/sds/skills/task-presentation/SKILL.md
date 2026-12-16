@@ -1,6 +1,6 @@
 ---
 name: task-presentation
-description: The owner's exact format for presenting a task ("презентуй задачу", "презентация задачи", "present the task") and the order of work after it. Use whenever the owner asks to present a task, a phase or the next item of a list, an audit or a set of cards, one by one.
+description: The owner's exact format for presenting a task ("презентуй задачу", "презентация задачи", "present the task") and the order of work after it. Use whenever the owner asks to present a task, a phase or the next item of a list, an audit or a set of cards, one by one, and for every review finding shown to the owner.
 ---
 
 # Presenting a task
@@ -13,7 +13,7 @@ A title and three sections; each section is one paragraph of connected text (one
 **The problem**
 What is wrong and why it is possible at all.
 
-**What it threatens** (a bug) / **What it gives** (a feature)
+**Consequences** (a bug, a review finding) / **What it gives** (a feature)
 What happens in practice: who, how, with what consequences.
 
 **How to do it**
@@ -25,6 +25,7 @@ The options as text, one sentence each, the recommended one first: "I recommend 
 - Too long: the full composition, figures of limits and prices, how the mechanism works, two sentences per option. Too short: a stub like "There are no exchange rates in the product yet".
 - Not in a presentation: what is in and out of scope, the estimate, questions, requests for a branch or a stack, files and lines. Details only when the owner asks about them.
 - Before sending, reread every sentence: is it needed to decide whether to take the task? If not, remove it.
+- A review finding is presented the same way, as the text of a question with options (sds:review, "Going through the findings"): that choice is the one question allowed, the agent's own questions still come only after "take it".
 
 ## After the presentation
 
