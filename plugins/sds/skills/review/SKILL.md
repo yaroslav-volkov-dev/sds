@@ -9,6 +9,11 @@ description: The owner's rules for any code review and for going through its fin
 
 A review is finding and reporting. Nothing found is fixed during the review, not even a Critical one-liner. Fixing starts only after the owner has answered on the findings, or on a separate explicit request ("fix it").
 
+## What the owner has already decided is no finding
+
+- **Reviewers get the decisions.** The brief of every reviewer, Workflow agents included, gives the paths of the SDS records of the task and its feature: `task.md`, `logbook.md`, `open-questions.md`, the research their logbooks link to, `tech-debt.md`. The reviewer reads them first and does not report what the owner has decided; only code that breaks a decision is a finding, with the decision and its date.
+- **Checked before shown.** Before going through the findings, the agent searches SDS for the subject of each one. A finding already decided is not shown; the report names such findings in one line: `2 dropped: decided 2026-12-15, logbook of task 03`.
+
 ## A finding is a small task
 
 Every finding gets the two estimates of a task (sds:rules, "Size and risk"):
