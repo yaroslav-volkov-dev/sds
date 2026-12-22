@@ -1,6 +1,6 @@
 ---
 name: roadmap
-description: Write the execution roadmap of an Extra Large SDS task - one task of several sequential, interdependent phases, each implemented through its own plan mode and reviewed through Workflow. Use when the owner asks for a roadmap ("сделай роадмап", "план выполнения", "make a roadmap"), or when a task estimated Extra Large needs its phases before any code is written. Not for Small, Medium or Large tasks, single-file changes, or product stage plans.
+description: Write the execution roadmap of an Extra Large SDS task - one task of several sequential, interdependent phases, each implemented through its own plan mode and self-checked by checker agents. Use when the owner asks for a roadmap ("сделай роадмап", "план выполнения", "make a roadmap"), or when a task estimated Extra Large needs its phases before any code is written. Not for Small, Medium or Large tasks, single-file changes, or product stage plans.
 ---
 
 # Roadmap: the execution plan of one Extra Large task
@@ -16,9 +16,9 @@ A roadmap is not a list of features per quarter. It is a detailed, verified plan
 
 - **A plan, not permission to implement.** Finish the roadmap and stop. Wait for the owner's "start phase N".
 - **Every phase is shippable on its own**: its own commit (or several) in the task's one branch and PR; lint and build green after the phase.
-- **Every phase ends with a review through Workflow** and its findings gone through with the owner (sds:review). The phase mode decides what happens next:
+- **Every phase ends with the self-check by checker agents** (sds:review): what is plainly wrong is fixed without the owner, only what needs his decision goes to him. A deep review through Workflow only on his word. The phase mode decides what happens next:
   - `Phases: with stops` (the default): after each phase the agent waits for the owner's check and "start the next phase";
-  - `Phases: without stops` (an MVP): the agent goes through all phases in a row; Critical findings are gone through right after the phase that found them, Sensitive and Safe ones together at the end.
+  - `Phases: without stops` (an MVP): the agent goes through all phases in a row; questions that need the owner and touch money, data or access are asked right after the phase that found them, the others together at the end.
   The mode is a line in `task.md`, so another session continuing the task knows it.
 - **Nothing inside a phase is split or recorded.** The steps of a phase live only in its plan mode. A phase too big for one plan becomes two phases, not sub-phases.
 - **Verify before you cite.** Every file path and insertion point in the roadmap is checked to exist (Glob, Grep, ls). Anything unverified is marked as an assumption.

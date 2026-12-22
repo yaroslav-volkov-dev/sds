@@ -165,11 +165,16 @@ Every task gets two independent estimates when it arrives. **Size** says how muc
 - **Sensitive**: a mistake spreads but can be fixed: shared types, constants and utilities, an API contract between front and back, a change reaching another repository, logic the user sees.
 - **Critical**: a mistake costs money or data and cannot simply be undone: orders, balances, payments, deleting or migrating data, access, keys, security.
 
-**The check is the stricter of the two:**
-- by size: Small, none; Medium, a self-check; Large and Extra Large, a review through Workflow (after every phase of an Extra Large task);
-- by risk: Safe adds nothing; Sensitive, at least a self-check that finds every place using what changed; Critical, a review through Workflow at any size.
+**Checking comes in two steps.**
 
-An estimate that calls for a Workflow review names its price (~N agents, time) together with size and risk; once the owner confirms it, that is permission for this review, and for an Extra Large task for the review after every phase.
+1. **The self-check is part of the work, always.** Before the work is reported, the agent checks it, alone or with checker agents, as deep as the stricter of size and risk asks (the layers: `sds:review`, "Layers"):
+   - by size: Small, lint and a read of the change; Medium, the agent's own check of the touched scenarios; Large and Extra Large, checker agents, one per layer, after every phase of an Extra Large task;
+   - by risk: Safe adds nothing; Sensitive, every place using what changed is found and checked; Critical, the security layer too, at any size.
+
+   Whatever it finds plainly wrong in our own work (a bug, a regression, an unfinished item of the task or the design, a broken project or owner's rule) the agent fixes without telling the owner, and checks again. Plainly broken things are never brought to the owner as findings. Only what needs his decision goes to him: behaviour that neither the task, the design nor his decisions define, a problem that is not ours, a fix outside the task.
+2. **The deep review is a separate step, only on the owner's word**: he asks for it ("делай ревью"), or the agent proposes it with its price and he agrees. It runs through Workflow, all layers, and its findings that need a decision are gone through with the owner (`sds:review`).
+
+An estimate whose self-check needs checker agents names their price (~N agents, time) together with size and risk; once the owner confirms it, that is permission for those agents, for an Extra Large task after every phase. It is not permission for a deep review.
 
 **Changing an estimate:**
 - Small · Safe needs no confirmation: the agent does it at once and states the estimate in its reply. Every other estimate waits for the owner.
@@ -183,20 +188,25 @@ An estimate that calls for a Workflow review names its price (~N agents, time) t
   1. the owner asks to present tasks one by one (a list, an audit, cards): each is presented with the `sds:task-presentation` skill;
   2. the owner says what the task is: the agent analyses it and proposes a solution, the recommended option first.
 
-  Then the same either way: the owner picks the solution; the agent asks its questions, if any, and gives the estimate (size, risk, time, and the Workflow price when a review is due); the owner says "start"; the agent does the work, runs lint and build, checks the result itself (in the browser when there is an interface), writes the result to the task's `logbook.md` and sets "in review". The detailed plan is the agent's own; it is shown only when the owner asks.
+  Then the same either way: the owner picks the solution; the agent asks its questions, if any, and gives the estimate (size, risk, time, and the price of checker agents when the self-check needs them); the owner says "start"; the agent does the work, runs lint and build, checks the result itself (in the browser when there is an interface) and fixes what the check finds, writes the result to the task's `logbook.md` and sets "in review". The detailed plan is the agent's own; it is shown only when the owner asks.
 
   **Before any estimate the agent checks the task's whole scope itself**: every item of the card and the design, where each piece of data comes from and what is missing, what must change with it (other repositories, translations, docs, tests the project writes, migrations, settings), what is needed from others, what could not be checked. A part found at the end that the estimate missed is the failure to avoid. The scope goes into the task's `task.md` (what it covers and what not) and `open-questions.md`; the chat gets only the conclusion: the estimate, what the work is made of in one or two sentences, anything beyond the obvious change in one line, what needs the owner's decision. The plugin gives this rule before the answer, on every message that asks for an analysis or an estimate: the answer the owner sees is final and is never sent back for a rewrite. An answer that gives hours without writing `task.md` in that turn, or runs past 900 characters without the owner asking for details, is only written to `scope-log.jsonl` in the SDS root for review.
-- **Large.** Like Medium, but after the work comes a review through Workflow, and its findings are gone through with the owner (`sds:review`) and fixed before "in review".
-- **Extra Large.** The estimate and `task.md`, then `roadmap.md` with the phases (`sds:roadmap`), then the owner's "start phase N". Each phase: its plan, the work, a review through Workflow, the findings with the owner, the fixes, an entry in `logbook.md`. Two modes, chosen by the owner and written in `task.md`:
+- **Large.** Like Medium, but the self-check is done by checker agents, one per layer, and everything plainly wrong they find is fixed and checked again before "in review". The owner gets the result and only the questions that need him.
+- **Extra Large.** The estimate and `task.md`, then `roadmap.md` with the phases (`sds:roadmap`), then the owner's "start phase N". Each phase: its plan, the work, the self-check by checker agents and its fixes, an entry in `logbook.md`. Two modes, chosen by the owner and written in `task.md`:
   - `Phases: with stops` (the default): after every phase the agent waits for the owner's check and "start the next phase";
-  - `Phases: without stops` (an MVP): the owner says to do all phases in a row and checks the whole product at the end. Critical findings are gone through right after the phase that found them; Sensitive and Safe ones are collected and gone through together at the end. When the whole project is an MVP, the owner says so once and it is written in `product/plan.md`.
+  - `Phases: without stops` (an MVP): the owner says to do all phases in a row and checks the whole product at the end. A question that needs him and touches money, data or access is asked right after the phase that found it; the others are collected and asked together at the end. When the whole project is an MVP, the owner says so once and it is written in `product/plan.md`.
 
   Nothing inside a phase is split or recorded: its steps live only in its plan mode.
-- **Critical** at any size adds the Workflow review and the findings procedure after the work.
+- **Critical** at any size adds the security layer to the self-check.
+- **The deep review** comes after any of these only on the owner's word (see "Checking comes in two steps").
+
+### Work done by agents
+
+Whatever the size, code written by subagents or Workflow agents follows `sds:delegate`: before the dispatch the lead writes what is asked and what stays as it was into the task's `logbook.md`, every brief repeats both, a planner's list of changes to existing behaviour is checked before any implementer starts, and the lead reads each implementer's diff against the old version, reverts what nobody asked for and records a `Behaviour check:` line in the logbook before the result reaches the owner. The diff read catches changes nobody asked for; mistakes inside the new code are caught by the self-check that follows, run in layers by checker agents (`sds:review`, "Layers"), and fixed before the owner hears of the work.
 
 ### Review findings
 
-A finding is a small task and gets the same two estimates: its risk says how bad it is, its size how much work the fix takes. Findings sized Small or Medium are fixed inside the current task; one sized Large or Extra Large becomes a task of its own, with its own folder. The owner goes through them one by one, from Critical to Safe, answers all of them first, and then the agent fixes every approved one, several agents in parallel. The procedure and the report: the `sds:review` skill. The result is one line in the task's `logbook.md`: `Review: 2 Critical, 3 Safe fixed; 1 Sensitive · Large moved to task 04`.
+Findings of the self-check that are plainly wrong are fixed in the work, without the owner. Findings of the deep review, and those of the self-check that need his decision, are small tasks with the same two estimates: risk says how bad, size how much work the fix takes. Small or Medium ones are fixed inside the current task; a Large or Extra Large one becomes a task of its own, with its own folder. The owner goes through those that need him one by one, from Critical to Safe, answers all of them first, and then the agent fixes every approved one, several agents in parallel. The procedure and the report: the `sds:review` skill. The result is one line in the task's `logbook.md`: `Review: 2 Critical, 3 Safe fixed; 1 Sensitive · Large moved to task 04`.
 
 ### Accepting the work
 
