@@ -6,14 +6,14 @@ import path from 'node:path';
  * through the shell would get past it. Reading SDS through the shell, and sending its text to files elsewhere, passes.
  */
 
-const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
+export const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 const PATH_END = String.raw`(?=[\\/'"\x60\s;|&)]|$)`;
 const SDS_IN_CONFIG = new RegExp(String.raw`\.claude[\\/]+sds${PATH_END}`, 'iu');
 const SDS_IN_CONFIG_VARIABLE = new RegExp(String.raw`\$(?:\{CLAUDE_CONFIG_DIR\}|CLAUDE_CONFIG_DIR|env:CLAUDE_CONFIG_DIR)[\\/]+sds${PATH_END}`, 'iu');
 /** Splits a command into segments and keeps the separators, so a segment knows it reads the previous one through a pipe. */
 const SEGMENT_SEPARATOR = /(\|\||&&|[;|\n])/u;
 const PIPE = '|';
-const REDIRECT_TARGET = /(?<![\d>&])&?>>?(?!&)\s*(?<target>"[^"]*"|'[^']*'|[^\s;&|<>()]+)/gu;
+export const REDIRECT_TARGET = /(?<![\d>&])&?>>?(?!&)\s*(?<target>"[^"]*"|'[^']*'|[^\s;&|<>()]+)/gu;
 const HEREDOC_START = /<<-?\s*(?<quote>['"]?)(?<tag>[A-Za-z_][\w-]*)\k<quote>/u;
 const HERE_STRING = /@(["'])\r?\n[\s\S]*?\r?\n\1@/gu;
 const QUOTED = /"[^"]*"|'[^']*'/gu;
@@ -29,7 +29,7 @@ const ENV_ASSIGNMENT = /^[A-Za-z_][\w]*=/u;
 /** A segment that puts a value into a variable: `SDS=…`, `$p = …`, `for f in …`, `foreach ($f in …)`. */
 const SETS_VARIABLE = /^(?:(?:export\s+)?\$?[A-Za-z_][\w:]*\s*=|(?:for|foreach)\b)/iu;
 const ABSOLUTE_OR_ROOTED = /^(?:[/\\~$]|[a-z]:)/iu;
-const NULL_DEVICE = /^(?:\/dev\/null|nul|\$null)$/iu;
+export const NULL_DEVICE = /^(?:\/dev\/null|nul|\$null)$/iu;
 /** A target computed when the command runs: `$f`, `$SDS/x`, `$(…)`. */
 const VARIABLE_OR_SUBSTITUTION = /^[$(]/u;
 const DOTNET_FILE_ACCESS = /\[(?:System\.)?IO\.(?:File|Directory|FileInfo|DirectoryInfo|StreamWriter)\]::|New-Object\s+(?:System\.)?IO\.StreamWriter/iu;
@@ -44,15 +44,15 @@ const MARKDOWN_FILE = /\.md$/iu;
 
 /** Words in front of the real command: `rtk rm …` removes as `rm …` does. */
 const COMMAND_PREFIXES = new Set(['rtk', 'sudo', 'command', 'exec', 'time', 'nohup', 'env', 'xargs', '&', '.']);
-const CHANGE_FOLDER = new Set(['cd', 'pushd', 'set-location', 'sl', 'chdir', 'push-location']);
-const TEE = new Set(['tee', 'tee-object']);
-const COPY_OR_MOVE = new Set(['cp', 'mv', 'install', 'rsync', 'ln', 'copy-item', 'move-item', 'copy', 'move', 'cpi', 'mi']);
+export const CHANGE_FOLDER = new Set(['cd', 'pushd', 'set-location', 'sl', 'chdir', 'push-location']);
+export const TEE = new Set(['tee', 'tee-object']);
+export const COPY_OR_MOVE = new Set(['cp', 'mv', 'install', 'rsync', 'ln', 'copy-item', 'move-item', 'copy', 'move', 'cpi', 'mi']);
 /** A move also removes what it moves, so a move out of SDS changes SDS too. */
-const MOVES = new Set(['mv', 'move', 'move-item', 'mi']);
+export const MOVES = new Set(['mv', 'move', 'move-item', 'mi']);
 const TARGET_DIRECTORY_FLAGS = new Set(['-t', '--target-directory']);
 const TARGET_DIRECTORY_INLINE = /^--target-directory=(?<folder>.+)$/u;
 const DESTINATION_FLAG = '-destination';
-const IN_PLACE_FLAG = /^(?:--in-place\S*|-\w*i\S*)$/u;
+export const IN_PLACE_FLAG = /^(?:--in-place\S*|-\w*i\S*)$/u;
 /** Commands that change the files they name. */
 const PATH_WRITERS = new Set([
   'rm', 'rmdir', 'mkdir', 'md', 'touch', 'truncate', 'dd', 'unlink', 'chmod', 'del', 'erase', 'rd',
@@ -62,7 +62,7 @@ const PATH_WRITERS = new Set([
 /** Downloads that may put a binary client file into client-materials/; archives stay refused, their content is unknown. */
 const DOWNLOADS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'start-bitstransfer']);
 /** Cmdlets whose file is their -Path or first positional argument; the text in -Value is not a path. */
-const CONTENT_CMDLETS = new Set(['out-file', 'set-content', 'add-content', 'new-item', 'ni']);
+export const CONTENT_CMDLETS = new Set(['out-file', 'set-content', 'add-content', 'new-item', 'ni']);
 const CMDLET_PATH_FLAGS = new Set(['-path', '-literalpath', '-filepath']);
 const CMDLET_SWITCHES = new Set(['-force', '-append', '-nonewline', '-noclobber', '-passthru', '-whatif', '-confirm', '-asbytestream']);
 /** Interpreters: their script may write anywhere, so naming SDS in their segment is enough. */
@@ -82,7 +82,7 @@ const SDS_FILE_COMMANDS = new Set(['write', 'append', 'edit']);
 const toComparablePath = (value) => value.replaceAll('\\', '/').toLowerCase().replace(/^\/([a-z])\//u, '$1:/');
 
 /** @param {string} word */
-const unquote = (word) => word.replace(/^(["'])(.*)\1$/su, '$2');
+export const unquote = (word) => word.replace(/^(["'])(.*)\1$/su, '$2');
 
 /** @param {string} word @param {string} sdsRoot */
 const isSdsPath = (word, sdsRoot) => {
@@ -118,7 +118,7 @@ const textMentionsSds = (text, sdsRoot) => wordsOf(text).some((word) => isSdsPat
  * text, not an operator; heredoc bodies are set aside too, since their text is written or fed to a program, not run.
  * @param {string} command
  */
-const parseCommand = (command) => {
+export const parseCommand = (command) => {
   /** @type {string[]} */
   const literals = [];
   /** @type {string[]} */
@@ -150,14 +150,14 @@ const parseCommand = (command) => {
 };
 
 /** @param {string} segment */
-const maskedWordsOf = (segment) => segment.split(/\s+/u).filter((word) => word !== '' && !HEREDOC_MARK_WORD.test(word));
+export const maskedWordsOf = (segment) => segment.split(/\s+/u).filter((word) => word !== '' && !HEREDOC_MARK_WORD.test(word));
 
 /**
  * The command name and its arguments, the prefixes and environment assignments in front left out. `args` hold the
  * words as the shell passes them; `maskedArgs` keep quoted strings set aside, to build a nested command from.
  * @param {string[]} maskedWords @param {(text: string) => string} restore
  */
-const splitCommand = (maskedWords, restore) => {
+export const splitCommand = (maskedWords, restore) => {
   const words = maskedWords.map((word) => unquote(restore(word)));
   const start = words.findIndex((word) => !COMMAND_PREFIXES.has(word.toLowerCase()) && !ENV_ASSIGNMENT.test(word) && !word.startsWith('-'));
   if (start === -1) return { name: '', args: [], maskedArgs: [] };
@@ -169,10 +169,10 @@ const splitCommand = (maskedWords, restore) => {
 };
 
 /** @param {string[]} args */
-const positionalsOf = (args) => args.filter((arg) => !arg.startsWith('-'));
+export const positionalsOf = (args) => args.filter((arg) => !arg.startsWith('-'));
 
 /** Where cp, Copy-Item and the like put files: -Destination, -t, --target-directory, else the last positional. @param {string[]} args */
-const destinationOf = (args) => {
+export const destinationOf = (args) => {
   const inline = args.map((arg) => TARGET_DIRECTORY_INLINE.exec(arg)?.groups?.folder).find((folder) => folder !== undefined);
   if (inline !== undefined) return inline;
   const flagIndex = args.findIndex((arg) => TARGET_DIRECTORY_FLAGS.has(arg) || arg.toLowerCase() === DESTINATION_FLAG);
@@ -184,7 +184,7 @@ const destinationOf = (args) => {
 const takesValue = (flag) => flag !== undefined && flag.startsWith('-') && !flag.includes(':') && !CMDLET_SWITCHES.has(flag.toLowerCase());
 
 /** The file of Set-Content and the like: -Path, -LiteralPath or -FilePath, else the first positional argument. @param {string[]} args */
-const cmdletPathOf = (args) => {
+export const cmdletPathOf = (args) => {
   const flagIndex = args.findIndex((arg) => CMDLET_PATH_FLAGS.has(arg.toLowerCase()));
   if (flagIndex !== -1) return args[flagIndex + 1] ?? '';
   return args.find((arg, index) => !arg.startsWith('-') && !takesValue(args[index - 1])) ?? '';
@@ -257,7 +257,7 @@ const findWritesIntoSds = (args, maskedArgs, state) => {
 };
 
 /** The folder a `cd` in this segment moves to; null when the segment does not change folders. @param {string} segment @param {(text: string) => string} restore */
-const changedFolderOf = (segment, restore) => {
+export const changedFolderOf = (segment, restore) => {
   const { name, args } = splitCommand(maskedWordsOf(segment), restore);
   return CHANGE_FOLDER.has(name) ? (args.find((arg) => !arg.startsWith('-')) ?? '~') : null;
 };

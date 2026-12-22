@@ -1,7 +1,8 @@
 import { isTaskAnalysis, SCOPE_RULE } from '../scope.mjs';
 import { searchSds } from '../sds-search.mjs';
+import { readWorkState, saveWorkState, stateAfterOwner } from '../work-order.mjs';
 import { findSdsDir } from './find-sds-dir.mjs';
-import { parseHookInput, readOwnerTextRule, succeed } from './shared.mjs';
+import { parseHookInput, readOwnerTextRule, readWorkOrderRule, succeed } from './shared.mjs';
 
 /** @param {unknown} value */
 const stringOrNull = (value) => (typeof value === 'string' && value !== '' ? value : null);
@@ -15,12 +16,13 @@ const linesBlock = (sdsDir, lines) =>
         ...lines,
       ];
 
-/** @param {{ sdsDir: string, lines: string[], withScopeRule: boolean, ownerTextRule: string | null }} input */
-const renderContext = ({ sdsDir, lines, withScopeRule, ownerTextRule }) => ({
+/** @param {{ sdsDir: string, lines: string[], withScopeRule: boolean, ownerTextRule: string | null, workOrderRule: string | null }} input */
+const renderContext = ({ sdsDir, lines, withScopeRule, ownerTextRule, workOrderRule }) => ({
   hookSpecificOutput: {
     hookEventName: 'UserPromptSubmit',
     additionalContext: [
       ...(ownerTextRule === null ? [] : [ownerTextRule.trim()]),
+      ...(workOrderRule === null ? [] : [workOrderRule.trim()]),
       ...(withScopeRule ? [SCOPE_RULE] : []),
       ...linesBlock(sdsDir, lines),
     ].join('\n'),
@@ -28,8 +30,23 @@ const renderContext = ({ sdsDir, lines, withScopeRule, ownerTextRule }) => ({
 });
 
 /**
- * Hook mode on every message of the owner: puts the rule on writing to the owner, the SDS lines the message is about,
- * and the task scope rule when the message asks to analyse, present or estimate a task into the agent's context.
+ * The owner's "берём" and "начинай" move the session's stage of work (work-order.mjs). A stage already on the table
+ * moves even when the session has left the SDS project, so code is never held back by words the plugin did not hear;
+ * a new stage starts only in an SDS project.
+ * @param {import('./shared.mjs').CommandContext} context @param {unknown} sessionId @param {string} prompt @param {boolean} inSds
+ */
+const recordOwnerWord = (context, sessionId, prompt, inSds) => {
+  const session = stringOrNull(sessionId);
+  if (session === null) return;
+  const before = readWorkState(context.locations.sdsRoot, session);
+  if (before === null && !inSds) return;
+  saveWorkState(context.locations.sdsRoot, session, before, stateAfterOwner(before, prompt), context.now);
+};
+
+/**
+ * Hook mode on every message of the owner: records the owner's "берём" and "начинай" for the session, and puts the
+ * rule on writing to the owner, the order of work on a task, the SDS lines the message is about, and the task scope
+ * rule when the message asks to analyse, present or estimate a task into the agent's context.
  * Silent when there is no SDS; its own failure never blocks the message.
  * @param {import('./shared.mjs').CommandContext} context
  * @returns {import('./shared.mjs').CommandResult}
@@ -41,12 +58,14 @@ export const runPromptContext = (context) => {
     if (prompt === null) return succeed('');
     const cwd = context.cwdGiven ? context.cwd : (stringOrNull(hookInput.cwd) ?? context.cwd);
     const sdsDir = findSdsDir({ cwd, locations: context.locations, now: context.now });
+    recordOwnerWord(context, hookInput.session_id, prompt, sdsDir !== null);
     if (sdsDir === null) return succeed('');
     const lines = searchSds({ sdsDir, prompt });
     const withScopeRule = isTaskAnalysis(prompt);
     const ownerTextRule = readOwnerTextRule(context.scriptPath);
-    const isSilent = lines.length === 0 && !withScopeRule && ownerTextRule === null;
-    return succeed(isSilent ? '' : JSON.stringify(renderContext({ sdsDir, lines, withScopeRule, ownerTextRule })));
+    const workOrderRule = readWorkOrderRule(context.scriptPath);
+    const isSilent = lines.length === 0 && !withScopeRule && ownerTextRule === null && workOrderRule === null;
+    return succeed(isSilent ? '' : JSON.stringify(renderContext({ sdsDir, lines, withScopeRule, ownerTextRule, workOrderRule })));
   } catch {
     return succeed('');
   }

@@ -129,6 +129,7 @@ const runSdsFileCommand = (mode, context) => {
   const absolutePath = resolveFilePath(filePath, context.cwd);
   const sdsFile = locateSdsFile(absolutePath, context.locations);
   if (sdsFile === null) throw new SdsError(`${mode}: ${absolutePath} is not inside an SDS folder; these commands write SDS files only.`);
+  if (path.basename(sdsFile.sdsDir).startsWith('.')) throw new SdsError(`${mode}: ${absolutePath} is the plugin's own state, written only by its hooks; nothing was written.`);
 
   const currentText = readTextOrNull(absolutePath);
   if (mode === 'edit' && currentText === null) throw new SdsError(`edit: ${absolutePath} does not exist; create it with write or append.`);

@@ -111,6 +111,9 @@ export const readConstitution = (scriptPath) => readRulesFile(scriptPath, 'const
 /** How to write to the owner: given with every message, where the session context has no room left. @param {string} scriptPath */
 export const readOwnerTextRule = (scriptPath) => readRulesFile(scriptPath, 'owner-text.md');
 
+/** The order of work on a task, the presentation format and polls: given with every message, like the rule above. @param {string} scriptPath */
+export const readWorkOrderRule = (scriptPath) => readRulesFile(scriptPath, 'work-order.md');
+
 /**
  * @typedef {object} MemoryLinkOutcome
  * @property {string} target
