@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { clearPendingEdits, isWaitingForAgents, leadCheckReason, readPendingEdits, recordsBehaviourCheck } from '../agent-edits.mjs';
-import { answerProblemReason, fullPresentationOf } from '../presentation.mjs';
+import { clearPendingEdits, readPendingEdits, recordsBehaviourCheck } from '../agent-edits.mjs';
+import { answerProblemNote, presentedTasksOf } from '../presentation.mjs';
 import { findScopeProblem, isTaskAnalysis, readLastTurn } from '../scope.mjs';
-import { asksToStart, givesEstimate, readWorkState, saveWorkState, stateAfterAgent } from '../work-order.mjs';
+import { asksToStart, givesEstimate, readWorkState, saveAnswerNote, saveWorkState, stateAfterAgent } from '../work-order.mjs';
 import { findSdsDir } from './find-sds-dir.mjs';
 import { parseHookInput, succeed } from './shared.mjs';
 
@@ -25,14 +25,14 @@ const logScopeProblem = (context, sdsDir, transcriptPath, turn, answer) => {
 };
 
 /**
- * A presentation puts its task on the table, an estimate waits for "начинай" (work-order.mjs).
+ * Presentations put their tasks on the table, an estimate waits for "начинай" (work-order.mjs).
  * @param {import('./shared.mjs').CommandContext} context @param {string} sessionId
  * @param {ReturnType<typeof readLastTurn>} turn @param {string} answer
  */
 const recordAgentStep = (context, sessionId, turn, answer) => {
   const before = readWorkState(context.locations.sdsRoot, sessionId);
   const after = stateAfterAgent(before, {
-    presentedTask: fullPresentationOf(answer)?.task ?? null,
+    presentedTasks: presentedTasksOf(answer),
     estimated: givesEstimate([...turn.texts, answer].join('\n')),
     asksToStart: asksToStart(answer),
     isNewEstimate: isTaskAnalysis(turn.prompt),
@@ -44,11 +44,13 @@ const recordAgentStep = (context, sessionId, turn, answer) => {
  * Hook mode when the agent stops, in a project with SDS:
  * - the stage of work moves on a presentation or an estimate in the answer (work-order.mjs);
  * - an answer that offers two or more ways without the full presentation, breaks the presentation format, or ends
- *   with a question with options in text that should have been a poll is sent back once (presentation.mjs);
+ *   with a question with options in text that should have been a poll gets a note for the agent's next answer
+ *   (presentation.mjs); never sent back, the owner has already seen it;
  * - an answer to a task analysis that gives an estimate without recording the scope in task.md, or is too long, is
  *   written to <sdsRoot>/scope-log.jsonl for review; never blocked, the owner has already seen it;
- * - code edited by agents in this session and not yet checked by the lead sends the lead back once to read the diffs
- *   and record a "Behaviour check:" line (sds:delegate); not while agents are still running.
+ * - a "Behaviour check:" line recorded in this turn ends the reminder about code edited by agents (sds:delegate),
+ *   which the prompt context gives with every message until then.
+ * Never sends an answer back: the owner has already seen it.
  * Silent outside an SDS project, never fails the stop.
  * @param {import('./shared.mjs').CommandContext} context
  * @returns {import('./shared.mjs').CommandResult}
@@ -65,15 +67,12 @@ export const runStop = (context) => {
     const isContinuation = hookInput.stop_hook_active === true;
     const answer = stringOrNull(hookInput.last_assistant_message) ?? turn.texts.at(-1) ?? '';
     if (!isContinuation) logScopeProblem(context, sdsDir, transcriptPath, turn, answer);
-    const answerReason = isContinuation ? null : answerProblemReason(answer);
     const sessionId = stringOrNull(hookInput.session_id);
     if (sessionId !== null) recordAgentStep(context, sessionId, turn, answer);
-    const pending = sessionId === null ? null : readPendingEdits(context.locations.sdsRoot, sessionId);
-    const isChecked = pending !== null && sessionId !== null && recordsBehaviourCheck(turn.commands);
+    if (sessionId !== null) saveAnswerNote(context.locations.sdsRoot, sessionId, answerProblemNote(answer), context.now);
+    const isChecked = sessionId !== null && readPendingEdits(context.locations.sdsRoot, sessionId) !== null && recordsBehaviourCheck(turn.commands);
     if (isChecked && sessionId !== null) clearPendingEdits(context.locations.sdsRoot, sessionId);
-    const needsLeadCheck = pending !== null && !isChecked && !isContinuation && !isWaitingForAgents(hookInput.background_tasks);
-    const reasons = [answerReason, needsLeadCheck ? leadCheckReason(pending.files) : null].filter((reason) => reason !== null);
-    return succeed(reasons.length === 0 ? '' : JSON.stringify({ decision: 'block', reason: reasons.join('\n\n') }));
+    return succeed('');
   } catch {
     return succeed('');
   }

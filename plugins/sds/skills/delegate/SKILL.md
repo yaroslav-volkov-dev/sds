@@ -44,7 +44,7 @@ Not the report: the diff. For each implementer, before the next step (the next i
 2. Every removed or changed line of old logic (`-` lines, removed methods and template blocks, changed request bodies, subscriptions, refreshes, error handling, storage, defaults) is traced to an item of "Changes asked for". No item: the change is reverted at once, without asking: it was never asked for. A change that looks needed becomes a question to the owner, not code.
 3. The agent's "Behaviour changes" list is compared with what the diff shows; a change the list does not name is treated as unasked.
 
-Then the lead appends to the task's `logbook.md` one entry with a line starting `Behaviour check:` that says what was read and what was reverted, e.g. `Behaviour check: 14 existing files read against HEAD; 2 unasked changes reverted (instant tick, second error toast); 1 question to the owner (new task completion)`. The plugin's Stop hook asks for this line while agents' code edits are not yet checked.
+Then the lead appends to the task's `logbook.md` one entry with a line starting `Behaviour check:` that says what was read and what was reverted, e.g. `Behaviour check: 14 existing files read against HEAD; 2 unasked changes reverted (instant tick, second error toast); 1 question to the owner (new task completion)`. The plugin reminds the lead of this line with every message of the owner while agents' code edits are not yet checked.
 
 ## 5. What reaches the owner
 

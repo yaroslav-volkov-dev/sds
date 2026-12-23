@@ -12,7 +12,12 @@ import { readJsonFile, writeJsonAtomic } from './fs-utils.mjs';
 export const WORK_ORDER_DIR = '.work-order';
 
 /** @typedef {'presented' | 'taken' | 'estimated' | 'started'} Stage */
-/** @typedef {{ stage: Stage, task: string | null, asksToStart?: boolean }} WorkState */
+/** @typedef {{ number: number, name: string }} PresentedTask */
+/**
+ * `task` is the task being worked on, null while several are on the table and none is chosen; `tasks` are all the
+ * tasks of the last answer that presented any.
+ * @typedef {{ stage: Stage, task: string | null, tasks: PresentedTask[], asksToStart?: boolean }} WorkState
+ */
 
 /** Stages in which code waits for the owner's "начинай". */
 const BEFORE_START = new Set(['presented', 'taken', 'estimated']);
@@ -33,6 +38,24 @@ const QUESTION_SENTENCE = /[^.!?\n]*\?/gu;
 const START_QUESTION = /(?<!\p{L})(?:начина\p{L}*|начн\p{L}*|приступа\p{L}*|почина\p{L}*|почн\p{L}*|start\p{L}*|proceed)[^?\n]{0,40}\?\s*$/iu;
 /** A whole message that only says yes: the answer to the agent's "Берём?" or "Начинать?". */
 const BARE_YES = /^\s*(?:да|так|yes|ага|угу|ок|ok|okay|окей|давай|\+)[\s.!)]*$/iu;
+
+/** Words that choose a task among those presented: «давай начнём с первой», «берём вторую», «go with 2». */
+const CHOOSE_WORDS = new RegExp(
+  `${NOT_NEGATED}(?:бер[её]м|беремо|бери(?:те)?|берімо|начн[её]м|начина\\p{L}*|почн[еі]мо|почина\\p{L}*|давай(?:те)?|делаем|робимо|возьм[её]м|візьмемо|take|start\\s+with|go\\s+with|let's)(?!\\p{L})`,
+  'iu',
+);
+/** @type {Array<[number, RegExp]>} */
+const ORDINALS = [
+  [1, /(?<!\p{L})(?:перв\p{L}*|перш\p{L}*|first)(?!\p{L})/iu],
+  [2, /(?<!\p{L})(?:втор\p{L}*|другу|другою|другої|second)(?!\p{L})/iu],
+  [3, /(?<!\p{L})(?:трет\p{L}*|third)(?!\p{L})/iu],
+  [4, /(?<!\p{L})(?:четв[её]рт\p{L}*|четверт\p{L}*|fourth)(?!\p{L})/iu],
+  [5, /(?<!\p{L})(?:пят\p{L}*|п['’]ят\p{L}*|fifth)(?!\p{L})/iu],
+];
+const TASK_NUMBER = /(?<![\p{L}\p{N}.,:])(?:№\s*|#\s*)?(?<number>\d{1,2})(?:\s*\/\s*\d{1,2})?(?![\p{N}.,:]?\p{N})(?!\s*(?:час|год|дн|мин|хв|h\b|%))/iu;
+const WORD = /[\p{L}\p{N}]+/gu;
+const STEM_LENGTH = 5;
+const MIN_WORD_LENGTH = 4;
 
 const MARKDOWN_EMPHASIS = /[*_`]/gu;
 const SIZE_FIELD = /(?<![\p{L}\p{N}])(?:size|размер|розмір)\s*[:—–-]\s*(?:extra[\s-]+large|small|medium|large)(?![\p{L}\p{N}])/iu;
@@ -56,38 +79,75 @@ export const givesEstimate = (text) => {
 /** @param {WorkState | null} state */
 export const waitsForStart = (state) => state !== null && BEFORE_START.has(state.stage);
 
+/** @param {string} text */
+const stemsOf = (text) =>
+  new Set([...text.toLowerCase().matchAll(WORD)].map(([word]) => word).filter((word) => word.length >= MIN_WORD_LENGTH).map((word) => word.slice(0, STEM_LENGTH)));
+
 /**
- * The stage after a message of the owner: "начинай" starts the work (also before any task is on the table, so an
- * estimate later in the same turn does not hold the code back), "берём" takes a presented task, a bare "да" moves one
- * step on (presented → taken, estimated → started) and starts the work when the agent has just asked «Начинать?».
+ * The presented task the owner names: by its number («первую», «2», «1/3») or by words of its name («начнём с Binance»).
+ * Null when the message names none, or names words shared by several tasks equally.
+ * @param {string} orders the owner's message without its questions @param {PresentedTask[]} tasks
+ * @returns {PresentedTask | null}
+ */
+export const namedTaskOf = (orders, tasks) => {
+  const ordinal = ORDINALS.find(([, pattern]) => pattern.test(orders))?.[0];
+  const digits = TASK_NUMBER.exec(orders)?.groups?.number;
+  const number = ordinal ?? (digits === undefined ? undefined : Number(digits));
+  const byNumber = number === undefined ? undefined : tasks.find((task) => task.number === number);
+  if (byNumber !== undefined) return byNumber;
+  const said = stemsOf(orders);
+  const scored = tasks.map((task) => ({ task, score: [...stemsOf(task.name)].filter((stem) => said.has(stem)).length }));
+  const best = Math.max(0, ...scored.map(({ score }) => score));
+  const winners = scored.filter(({ score }) => score === best);
+  return best > 0 && winners.length === 1 ? (winners[0]?.task ?? null) : null;
+};
+
+/**
+ * The stage after a message of the owner:
+ * - while tasks are presented, a message that chooses one of them («давай начнём с первой», «берём Binance») takes it,
+ *   even with a start word in it: choosing a task is taking it, «начинай» comes after the estimate;
+ * - "начинай" starts the work (also before any task is on the table, so an estimate later in the same turn does not
+ *   hold the code back);
+ * - "берём" takes the presented task (all of them when several were presented and none is named);
+ * - a bare "да" moves one step on (presented → taken, estimated → started) and starts the work when the agent has
+ *   just asked «Начинать?».
  * @param {WorkState | null} state @param {string} prompt
  * @returns {WorkState | null}
  */
 export const stateAfterOwner = (state, prompt) => {
   if (state?.stage === 'started') return state;
   const orders = withoutQuestions(prompt);
-  if (START_WORDS.test(orders)) return { stage: 'started', task: state?.task ?? null };
+  const tasks = state?.tasks ?? [];
+  if (state?.stage === 'presented') {
+    const named = CHOOSE_WORDS.test(orders) ? namedTaskOf(orders, tasks) : null;
+    if (named !== null) return { stage: 'taken', task: named.name, tasks };
+  }
+  if (START_WORDS.test(orders)) return { stage: 'started', task: state?.task ?? null, tasks };
   if (state === null) return null;
   const saysYes = BARE_YES.test(prompt);
-  if (saysYes && (state.asksToStart === true || state.stage === 'estimated')) return { stage: 'started', task: state.task };
-  if (state.stage === 'presented' && (TAKE_WORDS.test(orders) || saysYes)) return { stage: 'taken', task: state.task };
-  return { stage: state.stage, task: state.task };
+  if (saysYes && (state.asksToStart === true || state.stage === 'estimated')) return { stage: 'started', task: state.task, tasks };
+  if (state.stage === 'presented' && (TAKE_WORDS.test(orders) || saysYes)) return { stage: 'taken', task: state.task, tasks };
+  return { stage: state.stage, task: state.task, tasks };
 };
 
 /**
- * The stage after an answer of the agent: a new presentation puts its task on the table, an estimate waits for
- * "начинай". Once started, only an estimate the owner asked for (a new task) holds the code back again; a report that
- * repeats the estimate does not. A closing «Начинать?» is remembered, so a bare "да" starts the work.
+ * The stage after an answer of the agent: presentations put their tasks on the table (all of them: the owner chooses
+ * one by its number or name), an estimate waits for "начинай". Once started, only an estimate the owner asked for (a
+ * new task) holds the code back again; a report that repeats the estimate does not. A closing «Начинать?» is
+ * remembered, so a bare "да" starts the work.
  * @param {WorkState | null} state
- * @param {{ presentedTask: string | null, estimated: boolean, asksToStart: boolean, isNewEstimate: boolean }} turn
+ * @param {{ presentedTasks: PresentedTask[], estimated: boolean, asksToStart: boolean, isNewEstimate: boolean }} turn
  * @returns {WorkState | null}
  */
-export const stateAfterAgent = (state, { presentedTask, estimated, asksToStart: asks, isNewEstimate }) => {
+export const stateAfterAgent = (state, { presentedTasks, estimated, asksToStart: asks, isNewEstimate }) => {
   const next = (() => {
-    if (presentedTask !== null) return { stage: /** @type {Stage} */ ('presented'), task: presentedTask };
+    if (presentedTasks.length > 0) {
+      const task = presentedTasks.length === 1 ? (presentedTasks[0]?.name ?? null) : null;
+      return { stage: /** @type {Stage} */ ('presented'), task, tasks: presentedTasks };
+    }
     const holdsBack = estimated && (state?.stage !== 'started' || isNewEstimate);
-    if (holdsBack) return { stage: /** @type {Stage} */ ('estimated'), task: state?.task ?? null };
-    return state === null ? null : { stage: state.stage, task: state.task };
+    if (holdsBack) return { stage: /** @type {Stage} */ ('estimated'), task: state?.task ?? null, tasks: state?.tasks ?? [] };
+    return state === null ? null : { stage: state.stage, task: state.task, tasks: state.tasks };
   })();
   if (next === null) return null;
   return asks && next.stage !== 'started' ? { ...next, asksToStart: true } : next;
@@ -144,15 +204,46 @@ const stateFileOf = (sdsRoot, sessionId) => path.join(sdsRoot, WORK_ORDER_DIR, `
 export const readWorkState = (sdsRoot, sessionId) => {
   const read = readJsonFile(stateFileOf(sdsRoot, sessionId));
   if (read.status !== 'ok' || read.data === null || typeof read.data !== 'object') return null;
-  const { stage, task, asksToStart: asks } = /** @type {Record<string, unknown>} */ (read.data);
+  const { stage, task, tasks, asksToStart: asks } = /** @type {Record<string, unknown>} */ (read.data);
   if (typeof stage !== 'string' || !STAGES.has(stage)) return null;
-  return { stage: /** @type {Stage} */ (stage), task: typeof task === 'string' ? task : null, ...(asks === true ? { asksToStart: true } : {}) };
+  const presented = (Array.isArray(tasks) ? tasks : []).filter(
+    (item) => item !== null && typeof item === 'object' && typeof item.number === 'number' && typeof item.name === 'string',
+  );
+  return {
+    stage: /** @type {Stage} */ (stage),
+    task: typeof task === 'string' ? task : null,
+    tasks: presented.map(({ number, name }) => ({ number, name })),
+    ...(asks === true ? { asksToStart: true } : {}),
+  };
+};
+
+/** @param {string} sdsRoot @param {string} sessionId */
+const feedbackFileOf = (sdsRoot, sessionId) => path.join(sdsRoot, WORK_ORDER_DIR, `${sessionId.replace(/[^\w.-]/g, '_')}.feedback.json`);
+
+/**
+ * What the agent's last answer broke (presentation format, a text poll), kept for its next answer: the owner never
+ * sees an answer sent back, the agent gets the note with the owner's next message instead.
+ * @param {string} sdsRoot @param {string} sessionId @param {string | null} note @param {Date} now
+ */
+export const saveAnswerNote = (sdsRoot, sessionId, note, now) => {
+  if (note === null) return;
+  fs.mkdirSync(path.join(sdsRoot, WORK_ORDER_DIR), { recursive: true });
+  writeJsonAtomic(feedbackFileOf(sdsRoot, sessionId), { note, at: now.toISOString() });
+};
+
+/** The note on the last answer, removed once read. @param {string} sdsRoot @param {string} sessionId @returns {string | null} */
+export const takeAnswerNote = (sdsRoot, sessionId) => {
+  const filePath = feedbackFileOf(sdsRoot, sessionId);
+  const read = readJsonFile(filePath);
+  if (read.status !== 'ok') return null;
+  fs.rmSync(filePath, { force: true });
+  const note = read.data !== null && typeof read.data === 'object' && 'note' in read.data ? read.data.note : null;
+  return typeof note === 'string' && note !== '' ? note : null;
 };
 
 /** Writes the state when it changed. @param {string} sdsRoot @param {string} sessionId @param {WorkState | null} before @param {WorkState | null} after @param {Date} now */
 export const saveWorkState = (sdsRoot, sessionId, before, after, now) => {
-  const isSame = before !== null && after !== null && before.stage === after.stage && before.task === after.task && before.asksToStart === after.asksToStart;
-  if (after === null || isSame) return;
+  if (after === null || JSON.stringify(before) === JSON.stringify(after)) return;
   fs.mkdirSync(path.join(sdsRoot, WORK_ORDER_DIR), { recursive: true });
   writeJsonAtomic(stateFileOf(sdsRoot, sessionId), { ...after, updatedAt: now.toISOString() });
 };
@@ -160,9 +251,28 @@ export const saveWorkState = (sdsRoot, sessionId, before, after, now) => {
 /** @param {WorkState} state */
 const describeTask = (state) => (state.task === null ? 'The task' : `The task «${state.task}»`);
 
-/** Why a question to the owner waits. @param {WorkState} state */
-export const notTakenReason = (state) =>
-  `${describeTask(state)} is presented but the owner has not taken it ("берём"). Your questions about it come only after that (sds:task-presentation): ask «Берём?» in plain text and wait. A review finding is the exception: put its presentation into the question itself.`;
+/** @param {PresentedTask[]} tasks */
+const listTasks = (tasks) => tasks.map(({ number, name }) => `${number}. «${name}»`).join(', ');
+
+/**
+ * Where the work stands, for the agent before it answers: what is on the table and what the next step is.
+ * @param {WorkState | null} state @returns {string | null}
+ */
+export const describeWorkState = (state) => {
+  if (state === null || state.stage === 'started') return null;
+  if (state.stage === 'presented') {
+    const onTable = state.tasks.length > 1 ? `Presented and not taken yet: ${listTasks(state.tasks)}.` : `${describeTask(state)} is presented and not taken yet.`;
+    return `Work order now: ${onTable} Your questions about a task come only after the owner takes it ("берём" or names it); until then the only question is «Берём?», in plain text. A review finding is the exception: its presentation goes into the poll itself.`;
+  }
+  if (state.stage === 'taken') {
+    return `Work order now: ${describeTask(state)} is taken. Next: your questions, one per AskUserQuestion call, then the estimate (size and risk); code waits for the owner's "начинай".`;
+  }
+  return `Work order now: ${describeTask(state)} is estimated. Code waits for the owner's "начинай".`;
+};
+
+/** A note on a poll that breaks the order of work; it does not stop the poll. @param {WorkState} state */
+export const notTakenNote = (state) =>
+  `${describeTask(state)} is presented but the owner has not taken it ("берём"). Questions about it come only after that (sds:task-presentation): next time ask «Берём?» in plain text first.`;
 
 /** Why code waits. @param {WorkState} state */
 export const notStartedReason = (state) => {

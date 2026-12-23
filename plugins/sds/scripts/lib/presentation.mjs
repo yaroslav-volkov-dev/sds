@@ -7,7 +7,7 @@
  */
 
 const CODE_BLOCK = /```[\s\S]*?```/gu;
-const TITLE = /^\s*(?:#{1,6}\s+)?(?:\*\*|__)?\s*(?:\p{L}+\s+)?\d{1,3}\s*\/\s*\d{1,3}\s*[—–\-:·]\s*(?<name>.+?)\s*(?:\*\*|__)?\s*$/u;
+const TITLE = /^\s*(?:#{1,6}\s+)?(?:\*\*|__)?\s*(?:\p{L}+\s+)?(?<number>\d{1,3})\s*\/\s*\d{1,3}\s*[—–\-:·]\s*(?<name>.+?)\s*(?:\*\*|__)?\s*$/u;
 
 /** @typedef {'problem' | 'effect' | 'how'} SectionKey */
 /** @type {Record<SectionKey, string>} */
@@ -89,7 +89,7 @@ const paragraphsOf = (lines) =>
     .filter((paragraph) => paragraph.length > 0);
 
 /**
- * @typedef {{ task: string, sections: Partial<Record<SectionKey, string[]>> }} Presentation
+ * @typedef {{ task: string, number: number, sections: Partial<Record<SectionKey, string[]>> }} Presentation
  */
 
 /**
@@ -101,8 +101,11 @@ export const readPresentations = (text) =>
     .split(/\r?\n/u)
     .reduce(
       (acc, line) => {
-        const task = TITLE.exec(line)?.groups?.name;
-        if (task !== undefined) return { list: [...acc.list, { task: task.replace(/[*_]/gu, '').trim(), sections: {} }], current: null };
+        const title = TITLE.exec(line)?.groups;
+        if (title?.name !== undefined) {
+          const presentation = { task: title.name.replace(/[*_]/gu, '').trim(), number: Number(title.number), sections: {} };
+          return { list: [...acc.list, presentation], current: null };
+        }
         const presentation = acc.list.at(-1);
         if (presentation === undefined) return acc;
         const key = sectionOf(line);
@@ -122,6 +125,9 @@ const isFull = (presentation) => SECTION_KEYS.every((key) => presentation.sectio
 
 /** A full presentation in the text, or null. @param {string} text */
 export const fullPresentationOf = (text) => readPresentations(text).filter(isFull).at(-1) ?? null;
+
+/** Every task fully presented in the text, in order: «1/3», «2/3», «3/3» of one answer. @param {string} text */
+export const presentedTasksOf = (text) => readPresentations(text).filter(isFull).map(({ task, number }) => ({ number, name: task }));
 
 /**
  * The lines of a section. "Как сделать" ends with its first paragraph: what follows a blank line (the question «Берём?»)
@@ -212,20 +218,21 @@ const FORMAT =
   'the format of sds:task-presentation: a title «N/M — name», then the sections Проблема / Последствия (Что даёт for a feature) / Как сделать, each one paragraph of one or two sentences; in «Как сделать» one sentence per option, the recommended one first; no lists, questions, estimate, files or lines inside';
 
 /**
- * Why the answer goes back to the agent, or null when it passes.
+ * What the answer broke, as a note the agent gets before its next answer; null when it keeps to the format. The answer
+ * itself is never sent back: the owner has already seen it.
  * @param {string} answer @returns {string | null}
  */
-export const answerProblemReason = (answer) => {
+export const answerProblemNote = (answer) => {
   const presentations = readPresentations(answer).filter(isFull);
   const formatProblems = presentations.flatMap((presentation) => formatProblemsOf(presentation));
-  const reasons = [
+  const notes = [
     presentations.length === 0 && offersOptions(answer)
-      ? `This answer offers two or more ways to solve the task without the full presentation. Rewrite it in ${FORMAT}. One obvious way needs no presentation: say it in one or two lines.`
+      ? `offered two or more ways to solve something without the full presentation; such an answer uses ${FORMAT}, and one obvious way is said in one or two lines`
       : null,
-    formatProblems.length > 0 ? `The task presentation breaks its format: ${[...new Set(formatProblems)].join('; ')}. Rewrite it in ${FORMAT}.` : null,
+    formatProblems.length > 0 ? `broke the presentation format (${[...new Set(formatProblems)].join('; ')}); keep to ${FORMAT}` : null,
     endsWithTextPoll(answer)
-      ? 'The answer ends with a question whose options are written in the text: ask it with AskUserQuestion instead, one question per call (a yes-or-no question stays in plain text). Right after a presentation the only question is «Берём?», in plain text.'
+      ? 'ended with a question whose options were written in the text; such a question is a poll (AskUserQuestion, one question per call), a yes-or-no question stays in plain text, and right after a presentation the only question is «Берём?»'
       : null,
-  ].filter((reason) => reason !== null);
-  return reasons.length === 0 ? null : reasons.join(' ');
+  ].filter((note) => note !== null);
+  return notes.length === 0 ? null : `Your previous answer ${notes.join('; it also ')}. Keep to this from this answer on; do not rewrite the old answer.`;
 };

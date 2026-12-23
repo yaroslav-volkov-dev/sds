@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { isWaitingForAgents, listsBehaviourChanges, recordsBehaviourCheck } from '../lib/agent-edits.mjs';
+import { listsBehaviourChanges, recordsBehaviourCheck } from '../lib/agent-edits.mjs';
 import { createRepo, createSandbox, firstCommitsOf, projectEntry, runSds, sdsDirFor, writeRegistry } from './helpers.mjs';
 
 /** @type {import('./helpers.mjs').Sandbox} */
@@ -68,14 +68,6 @@ describe('checking code that agents changed', () => {
     assert.equal(recordsBehaviourCheck(['git diff HEAD', 'echo "Behaviour check: done"']), false);
   });
 
-  test('running subagents and workflows are waited for, finished ones and shells are not', () => {
-    assert.equal(isWaitingForAgents([{ type: 'workflow', status: 'running' }]), true);
-    assert.equal(isWaitingForAgents([{ type: 'subagent', status: 'running' }]), true);
-    assert.equal(isWaitingForAgents([{ type: 'shell', status: 'running' }]), false);
-    assert.equal(isWaitingForAgents([{ type: 'workflow', status: 'completed' }]), false);
-    assert.equal(isWaitingForAgents(undefined), false);
-  });
-
   test('an agent that edited code without listing its behaviour changes is sent back once, and its edits are remembered', () => {
     const codeFile = path.join(repo, 'src', 'home.ts');
     const agent = writeTranscript('agent.jsonl', [assistantEntry([editOf(codeFile)], 'Done.')]);
@@ -111,22 +103,24 @@ describe('checking code that agents changed', () => {
     assert.equal(fs.existsSync(stateFile()), false);
   });
 
-  test('the lead is sent back once until it records the behaviour check, but not while agents still run', () => {
+  test('the lead is never sent back: it is reminded with every message of the owner until it records the behaviour check', () => {
     const agent = writeTranscript('agent.jsonl', [assistantEntry([editOf(path.join(repo, 'a.ts'))])]);
     subagentStop({ agent_transcript_path: agent, last_assistant_message: 'Behaviour changes: none' });
+    /** @param {string} prompt */
+    const contextFor = (prompt) => {
+      const output = runSds({ sandbox, args: ['prompt-context'], stdin: JSON.stringify({ session_id: SESSION, cwd: repo, prompt }) }).stdout.trim();
+      return output === '' ? '' : JSON.parse(output).hookSpecificOutput.additionalContext;
+    };
 
     const unchecked = writeTranscript('main.jsonl', [userEntry('делай'), assistantEntry([], 'Готово.')]);
-    const output = stop({ transcript_path: unchecked, last_assistant_message: 'Готово.' });
-    assert.equal(decisionOf(output), 'block');
-    assert.match(JSON.parse(output).reason, /Behaviour check:/u);
-    assert.equal(stop({ transcript_path: unchecked, stop_hook_active: true }), '');
-    assert.equal(stop({ transcript_path: unchecked, background_tasks: [{ id: 't', type: 'workflow', status: 'running' }] }), '');
-    assert.equal(stop({ transcript_path: unchecked, session_id: 'another-session' }), '');
+    assert.equal(stop({ transcript_path: unchecked, last_assistant_message: 'Готово.' }), '');
+    assert.match(contextFor('что дальше?'), /Behaviour check:/u);
+    assert.match(contextFor('ну?'), /Behaviour check:/u);
     assert.equal(fs.existsSync(stateFile()), true);
 
     const checked = writeTranscript('main.jsonl', [userEntry('делай'), assistantEntry([{ name: 'Bash', input: { command: CHECK_RECORD } }], 'Готово.')]);
     assert.equal(stop({ transcript_path: checked }), '');
     assert.equal(fs.existsSync(stateFile()), false);
-    assert.equal(stop({ transcript_path: unchecked }), '');
+    assert.doesNotMatch(contextFor('что дальше?'), /Behaviour check:/u);
   });
 });

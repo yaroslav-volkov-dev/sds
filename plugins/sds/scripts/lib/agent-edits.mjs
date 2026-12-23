@@ -13,7 +13,6 @@ import { normalizePath } from './normalize.mjs';
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const BEHAVIOUR_LIST = /behaviou?r\s*changes|behaviou?rChanges|измен\p{L}*\s+поведени|змін\p{L}*\s+поведінк/iu;
 const BEHAVIOUR_CHECK_RECORD = /sds\.mjs["']?\s+(?:write|append|edit)\b[\s\S]*Behaviou?r check:/u;
-const WAITED_TASK_TYPES = new Set(['subagent', 'workflow', 'teammate']);
 export const AGENT_EDITS_DIR = '.agent-edits';
 
 export const SUBAGENT_LIST_REASON = [
@@ -24,8 +23,8 @@ export const SUBAGENT_LIST_REASON = [
 /** @param {string[]} files */
 export const leadCheckReason = (files) =>
   [
-    `Agents changed code in this session and the change is not checked yet (${files.length} file${files.length === 1 ? '' : 's'}, e.g. ${files.slice(0, 3).join(', ')}).`,
-    "Before the result goes to the owner (sds:delegate, step 4): read every changed existing file against the old version, trace each changed piece of old behaviour to an item of the task, revert what nobody asked for, then append to the task's logbook.md a line starting \"Behaviour check:\" with what was read, what was reverted and what goes to the owner as a question.",
+    `Agents changed code in this session and the lead has not checked it yet (${files.length} file${files.length === 1 ? '' : 's'}, e.g. ${files.slice(0, 3).join(', ')}).`,
+    "Before you give the owner any result of that work (sds:delegate, step 4), and once the agents have finished: read every changed existing file against the old version, trace each changed piece of old behaviour to an item of the task, revert what nobody asked for, then append to the task's logbook.md a line starting \"Behaviour check:\" with what was read, what was reverted and what goes to the owner as a question.",
     'If this check was already done for these edits, record that line now.',
   ].join(' ');
 
@@ -87,10 +86,6 @@ export const listsBehaviourChanges = (text) => BEHAVIOUR_LIST.test(text);
 
 /** @param {string[]} commands */
 export const recordsBehaviourCheck = (commands) => commands.some((command) => BEHAVIOUR_CHECK_RECORD.test(command));
-
-/** @param {unknown} tasks */
-export const isWaitingForAgents = (tasks) =>
-  Array.isArray(tasks) && tasks.some((task) => WAITED_TASK_TYPES.has(task?.type) && task?.status !== 'completed' && task?.status !== 'failed' && task?.status !== 'killed');
 
 /** @param {string} sdsRoot @param {string} sessionId */
 const stateFileOf = (sdsRoot, sessionId) => path.join(sdsRoot, AGENT_EDITS_DIR, `${sessionId.replace(/[^\w.-]/g, '_')}.json`);

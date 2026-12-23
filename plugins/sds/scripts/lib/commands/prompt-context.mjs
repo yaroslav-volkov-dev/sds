@@ -1,6 +1,7 @@
 import { isTaskAnalysis, SCOPE_RULE } from '../scope.mjs';
 import { searchSds } from '../sds-search.mjs';
-import { readWorkState, saveWorkState, stateAfterOwner } from '../work-order.mjs';
+import { leadCheckReason, readPendingEdits } from '../agent-edits.mjs';
+import { describeWorkState, readWorkState, saveWorkState, stateAfterOwner, takeAnswerNote } from '../work-order.mjs';
 import { findSdsDir } from './find-sds-dir.mjs';
 import { parseHookInput, readOwnerTextRule, readWorkOrderRule, succeed } from './shared.mjs';
 
@@ -16,13 +17,16 @@ const linesBlock = (sdsDir, lines) =>
         ...lines,
       ];
 
-/** @param {{ sdsDir: string, lines: string[], withScopeRule: boolean, ownerTextRule: string | null, workOrderRule: string | null }} input */
-const renderContext = ({ sdsDir, lines, withScopeRule, ownerTextRule, workOrderRule }) => ({
+/**
+ * @param {{ sdsDir: string, lines: string[], withScopeRule: boolean, ownerTextRule: string | null, workOrderRule: string | null, workNotes: string[] }} input
+ */
+const renderContext = ({ sdsDir, lines, withScopeRule, ownerTextRule, workOrderRule, workNotes }) => ({
   hookSpecificOutput: {
     hookEventName: 'UserPromptSubmit',
     additionalContext: [
       ...(ownerTextRule === null ? [] : [ownerTextRule.trim()]),
       ...(workOrderRule === null ? [] : [workOrderRule.trim()]),
+      ...workNotes,
       ...(withScopeRule ? [SCOPE_RULE] : []),
       ...linesBlock(sdsDir, lines),
     ].join('\n'),
@@ -30,17 +34,24 @@ const renderContext = ({ sdsDir, lines, withScopeRule, ownerTextRule, workOrderR
 });
 
 /**
- * The owner's "берём" and "начинай" move the session's stage of work (work-order.mjs). A stage already on the table
- * moves even when the session has left the SDS project, so code is never held back by words the plugin did not hear;
- * a new stage starts only in an SDS project.
+ * The owner's "берём", the task he names and "начинай" move the session's stage of work (work-order.mjs). A stage
+ * already on the table moves even when the session has left the SDS project, so code is never held back by words the
+ * plugin did not hear; a new stage starts only in an SDS project. Returns where the work now stands, the note on the
+ * agent's previous answer and the reminder about code edited by agents and not yet checked, for the agent before it
+ * answers.
  * @param {import('./shared.mjs').CommandContext} context @param {unknown} sessionId @param {string} prompt @param {boolean} inSds
+ * @returns {string[]}
  */
 const recordOwnerWord = (context, sessionId, prompt, inSds) => {
   const session = stringOrNull(sessionId);
-  if (session === null) return;
+  if (session === null) return [];
   const before = readWorkState(context.locations.sdsRoot, session);
-  if (before === null && !inSds) return;
-  saveWorkState(context.locations.sdsRoot, session, before, stateAfterOwner(before, prompt), context.now);
+  if (before === null && !inSds) return [];
+  const after = stateAfterOwner(before, prompt);
+  saveWorkState(context.locations.sdsRoot, session, before, after, context.now);
+  const pending = readPendingEdits(context.locations.sdsRoot, session);
+  const leadCheck = pending === null ? null : leadCheckReason(pending.files);
+  return [describeWorkState(after), takeAnswerNote(context.locations.sdsRoot, session), leadCheck].filter((text) => text !== null);
 };
 
 /**
@@ -58,14 +69,14 @@ export const runPromptContext = (context) => {
     if (prompt === null) return succeed('');
     const cwd = context.cwdGiven ? context.cwd : (stringOrNull(hookInput.cwd) ?? context.cwd);
     const sdsDir = findSdsDir({ cwd, locations: context.locations, now: context.now });
-    recordOwnerWord(context, hookInput.session_id, prompt, sdsDir !== null);
+    const workNotes = recordOwnerWord(context, hookInput.session_id, prompt, sdsDir !== null);
     if (sdsDir === null) return succeed('');
     const lines = searchSds({ sdsDir, prompt });
     const withScopeRule = isTaskAnalysis(prompt);
     const ownerTextRule = readOwnerTextRule(context.scriptPath);
     const workOrderRule = readWorkOrderRule(context.scriptPath);
-    const isSilent = lines.length === 0 && !withScopeRule && ownerTextRule === null && workOrderRule === null;
-    return succeed(isSilent ? '' : JSON.stringify(renderContext({ sdsDir, lines, withScopeRule, ownerTextRule, workOrderRule })));
+    const isSilent = lines.length === 0 && !withScopeRule && ownerTextRule === null && workOrderRule === null && workNotes.length === 0;
+    return succeed(isSilent ? '' : JSON.stringify(renderContext({ sdsDir, lines, withScopeRule, ownerTextRule, workOrderRule, workNotes })));
   } catch {
     return succeed('');
   }

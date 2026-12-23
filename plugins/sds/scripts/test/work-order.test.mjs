@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { writesCode } from '../lib/code-write-check.mjs';
-import { answerProblemReason, countSentences, endsWithTextPoll, fullPresentationOf, offersOptions } from '../lib/presentation.mjs';
-import { givesEstimate, stateAfterAgent, stateAfterOwner } from '../lib/work-order.mjs';
+import { answerProblemNote, countSentences, endsWithTextPoll, fullPresentationOf, offersOptions } from '../lib/presentation.mjs';
+import { givesEstimate, namedTaskOf, stateAfterAgent, stateAfterOwner } from '../lib/work-order.mjs';
 import { createRepo, createSandbox, firstCommitsOf, projectEntry, runSds, sdsDirFor, writeRegistry } from './helpers.mjs';
 
 const PRESENTATION = `**2/5 — Копирование только своего брокера**
@@ -26,10 +26,19 @@ const FREE_FORM = `По задаче с копированием есть два
 /** @param {string} from @param {string} to */
 const changed = (from, to) => PRESENTATION.replace(from, to);
 
+/** Three tasks presented in one answer, as on 2026-12-22. */
+const THREE_TASKS = [
+  ['1/3 — Регистрация пользователей', 'Сервер знает только владельца.', 'Каждый получит свой ключ.', 'Рекомендую регистрацию через Telegram-бота.'],
+  ['2/3 — Подключение Binance', 'Сделки идут только через Walt.', 'Пользователь торгует на своём счёте Binance.', 'Рекомендую ключи Binance только на чтение и торговлю.'],
+  ['3/3 — Обучение новичка', 'Новичок не понимает экран стратегий.', 'Меньше вопросов в поддержку.', 'Рекомендую подсказки на первом запуске.'],
+]
+  .map(([title, problem, effect, how]) => `**${title}**\n\n**Проблема**\n${problem}\n\n**Что даёт**\n${effect}\n\n**Как сделать**\n${how}`)
+  .join('\n\n');
+
 describe('the presentation format', () => {
   test('a presentation in the owner format passes and names its task', () => {
     assert.equal(fullPresentationOf(PRESENTATION)?.task, 'Копирование только своего брокера');
-    assert.equal(answerProblemReason(PRESENTATION), null);
+    assert.equal(answerProblemNote(PRESENTATION), null);
   });
 
   test('headings as Markdown headings, bold with text after them, and in Ukrainian or English are read', () => {
@@ -41,7 +50,7 @@ describe('the presentation format', () => {
     ];
     variants.forEach((text) => {
       assert.ok(fullPresentationOf(text), text);
-      assert.equal(answerProblemReason(text), null, text);
+      assert.equal(answerProblemNote(text), null, text);
     });
   });
 
@@ -55,18 +64,18 @@ describe('the presentation format', () => {
       [changed('не сверяет владельца.', 'не сверяет владельца в `src/copy.ts`.'), /names files or lines/u],
       [changed('**Последствия**\nЛюбой', '**Последствия**\nПервый абзац.\n\nЛюбой'), /more than one paragraph/u],
     ];
-    cases.forEach(([text, reason]) => assert.match(answerProblemReason(String(text)) ?? '', /** @type {RegExp} */ (reason), String(text)));
+    cases.forEach(([text, reason]) => assert.match(answerProblemNote(String(text)) ?? '', /** @type {RegExp} */ (reason), String(text)));
   });
 
   test('a short closing question right after the options, and abbreviations, do not break the format', () => {
-    assert.equal(answerProblemReason(PRESENTATION.replace('брокерам.\n\nБерём?', 'брокерам.\nБерём?')), null);
+    assert.equal(answerProblemNote(PRESENTATION.replace('брокерам.\n\nБерём?', 'брокерам.\nБерём?')), null);
     assert.equal(countSentences('Это т. е. одна фраза, см. выше, и т.д. до конца.'), 1);
     assert.equal(countSentences('Версия 1.5 вышла. Файл index.ts тоже.'), 2);
   });
 
   test('two or more ways without the full presentation are sent back', () => {
     assert.equal(offersOptions(FREE_FORM), true);
-    assert.match(answerProblemReason(FREE_FORM) ?? '', /without the full presentation/u);
+    assert.match(answerProblemNote(FREE_FORM) ?? '', /without the full presentation/u);
     assert.equal(offersOptions('Рекомендую сверять на сервере. Альтернатива — спрятать кнопку.'), true);
     assert.equal(offersOptions('Option 1: the server check.\nOption 2: hide the button.'), true);
     assert.equal(offersOptions('Есть два пути. Я бы взял проверку на сервере.'), true);
@@ -78,9 +87,9 @@ describe('the presentation format', () => {
       'I recommend React Query; an alternative would be SWR, but it lacks mutations.',
       'Вариант 1 из прошлого обсуждения уже реализован, вариант 2 не понадобился.',
       'Функция принимает option A и option B, обе проверены.',
-    ].forEach((text) => assert.equal(answerProblemReason(text), null, text));
-    assert.equal(answerProblemReason(changed('потому что сервер', 'потому что сервер на Next.js')), null);
-    assert.equal(answerProblemReason(changed('**Проблема**\nКнопка', 'Проблема: Кнопка')), null);
+    ].forEach((text) => assert.equal(answerProblemNote(text), null, text));
+    assert.equal(answerProblemNote(changed('потому что сервер', 'потому что сервер на Next.js')), null);
+    assert.equal(answerProblemNote(changed('**Проблема**\nКнопка', 'Проблема: Кнопка')), null);
   });
 
   test('a plain answer, a report and a single recommendation pass', () => {
@@ -90,7 +99,7 @@ describe('the presentation format', () => {
       'Нашёл причину: сервер не сверяет владельца. Поправлю одной строкой в проверке доступа. Сделать?',
       'Вариант А из прошлого показа уже в работе.',
       '```\nВариант А\nВариант Б\n```\nЭто пример из логов.',
-    ].forEach((text) => assert.equal(answerProblemReason(text), null, text));
+    ].forEach((text) => assert.equal(answerProblemNote(text), null, text));
   });
 
   test('a question with options written in text is sent back as a poll', () => {
@@ -121,7 +130,7 @@ describe('the stage of work', () => {
   });
 
   test('«начинай» in the first message starts the work, and a bare yes after «Начинать?» does too', () => {
-    assert.deepEqual(stateAfterOwner(null, 'оцени и начинай'), { stage: 'started', task: null });
+    assert.deepEqual(stateAfterOwner(null, 'оцени и начинай'), { stage: 'started', task: null, tasks: [] });
     assert.equal(stateAfterOwner({ stage: 'taken', task: 'X', asksToStart: true }, 'да')?.stage, 'started');
     assert.equal(stateAfterOwner(presented, 'погнали')?.stage, 'started');
   });
@@ -134,14 +143,39 @@ describe('the stage of work', () => {
   });
 
   test('a presentation puts its task on the table, an estimate waits for «начинай», a report after the start does not', () => {
-    const turn = { presentedTask: null, estimated: false, asksToStart: false, isNewEstimate: false };
-    assert.deepEqual(stateAfterAgent(null, { ...turn, presentedTask: 'Y' }), { stage: 'presented', task: 'Y' });
-    assert.deepEqual(stateAfterAgent({ stage: 'taken', task: 'Y' }, { ...turn, estimated: true }), { stage: 'estimated', task: 'Y' });
-    assert.deepEqual(stateAfterAgent(null, { ...turn, estimated: true }), { stage: 'estimated', task: null });
-    assert.deepEqual(stateAfterAgent({ stage: 'started', task: 'Y' }, { ...turn, estimated: true }), { stage: 'started', task: 'Y' });
-    assert.deepEqual(stateAfterAgent({ stage: 'started', task: 'Y' }, { ...turn, estimated: true, isNewEstimate: true }), { stage: 'estimated', task: 'Y' });
-    assert.deepEqual(stateAfterAgent({ stage: 'taken', task: 'Y' }, { ...turn, asksToStart: true }), { stage: 'taken', task: 'Y', asksToStart: true });
+    const turn = { presentedTasks: [], estimated: false, asksToStart: false, isNewEstimate: false };
+    const tasks = [{ number: 1, name: 'Y' }];
+    assert.deepEqual(stateAfterAgent(null, { ...turn, presentedTasks: tasks }), { stage: 'presented', task: 'Y', tasks });
+    assert.deepEqual(stateAfterAgent({ stage: 'taken', task: 'Y', tasks }, { ...turn, estimated: true }), { stage: 'estimated', task: 'Y', tasks });
+    assert.deepEqual(stateAfterAgent(null, { ...turn, estimated: true }), { stage: 'estimated', task: null, tasks: [] });
+    assert.deepEqual(stateAfterAgent({ stage: 'started', task: 'Y', tasks }, { ...turn, estimated: true }), { stage: 'started', task: 'Y', tasks });
+    assert.deepEqual(stateAfterAgent({ stage: 'started', task: 'Y', tasks }, { ...turn, estimated: true, isNewEstimate: true }), { stage: 'estimated', task: 'Y', tasks });
+    assert.deepEqual(stateAfterAgent({ stage: 'taken', task: 'Y', tasks }, { ...turn, asksToStart: true }), { stage: 'taken', task: 'Y', tasks, asksToStart: true });
     assert.equal(stateAfterAgent(null, turn), null);
+  });
+
+  test('several tasks in one answer all stay on the table, and the owner takes the one he names', () => {
+    const tasks = [
+      { number: 1, name: 'Регистрация пользователей' },
+      { number: 2, name: 'Подключение Binance' },
+      { number: 3, name: 'Обучение новичка' },
+    ];
+    const turn = { presentedTasks: tasks, estimated: false, asksToStart: false, isNewEstimate: false };
+    const onTable = stateAfterAgent(null, turn);
+    assert.deepEqual(onTable, { stage: 'presented', task: null, tasks });
+    const said = [
+      ['Давай начнем с первой задачи. Нам, наверное, надо сначала регистрация, правильно? Или нет?', 'Регистрация пользователей'],
+      ['берём вторую', 'Подключение Binance'],
+      ['давай 3', 'Обучение новичка'],
+      ['ок, начнём с Binance', 'Подключение Binance'],
+      ['давай с регистрации', 'Регистрация пользователей'],
+      ['берём 1/3', 'Регистрация пользователей'],
+    ];
+    said.forEach(([prompt, task]) => assert.deepEqual(stateAfterOwner(onTable, prompt), { stage: 'taken', task, tasks }, prompt));
+    assert.deepEqual(stateAfterOwner(onTable, 'берём'), { stage: 'taken', task: null, tasks });
+    assert.equal(stateAfterOwner(onTable, 'а почему вторая такая дорогая?')?.stage, 'presented');
+    assert.equal(namedTaskOf('через 2 часа гляну', tasks), null);
+    assert.equal(namedTaskOf('что-то про погоду', tasks), null);
   });
 
   test('an estimate is a size and a risk together, in any of the owner languages', () => {
@@ -254,24 +288,41 @@ describe('the order of work in hooks', () => {
     assert.equal(preToolUse('Edit', { file_path: path.join(repo, 'a.ts'), old_string: 'a', new_string: 'b' }), null);
   });
 
-  test('polls: one question per call, yes-or-no in text, no task questions before «берём», review findings pass', () => {
-    assert.match(preToolUse('AskUserQuestion', { questions: [ask('A?', ['1', '2']), ask('B?', ['1', '2'])] })?.permissionDecisionReason ?? '', /One question per/u);
-    assert.match(preToolUse('AskUserQuestion', { questions: [ask('Делаем?', ['Да', 'Нет'])] })?.permissionDecisionReason ?? '', /plain text/u);
-    assert.equal(preToolUse('AskUserQuestion', { questions: [ask('Какой порт?', ['3000', '5173'])] }), null);
+  test('polls are never refused: what one breaks goes to the agent as a note, and the poll goes on', () => {
+    const noteOf = (/** @type {Record<string, unknown>} */ input) => {
+      const output = preToolUse('AskUserQuestion', input);
+      assert.equal(output?.permissionDecision, undefined);
+      return output?.additionalContext ?? null;
+    };
+    assert.match(noteOf({ questions: [ask('A?', ['1', '2']), ask('B?', ['1', '2'])] }) ?? '', /one question per AskUserQuestion/u);
+    assert.match(noteOf({ questions: [ask('Делаем?', ['Да', 'Нет'])] }) ?? '', /plain text/u);
+    assert.equal(noteOf({ questions: [ask('Какой порт?', ['3000', '5173'])] }), null);
 
     stop('давай планируй', PRESENTATION);
-    assert.match(preToolUse('AskUserQuestion', { questions: [ask('Какой вариант?', ['Сервер', 'Кнопка'])] })?.permissionDecisionReason ?? '', /has not taken it/u);
-    assert.equal(preToolUse('AskUserQuestion', { questions: [ask(PRESENTATION.replace('Берём?', ''), ['Сервер', 'Кнопка'])] }), null);
+    assert.match(noteOf({ questions: [ask('Какой вариант?', ['Сервер', 'Кнопка'])] }) ?? '', /has not taken it/u);
+    assert.equal(noteOf({ questions: [ask(PRESENTATION.replace('Берём?', ''), ['Сервер', 'Кнопка'])] }), null);
     ownerSays('берём');
-    assert.equal(preToolUse('AskUserQuestion', { questions: [ask('Сверять и для админов?', ['Только пользователи', 'Все'])] }), null);
+    assert.equal(noteOf({ questions: [ask('Сверять и для админов?', ['Только пользователи', 'Все'])] }), null);
   });
 
-  test('an answer that breaks the format is sent back once, with the reason', () => {
-    const output = stop('давай планируй работу, с чего начинаем', FREE_FORM);
-    assert.equal(JSON.parse(output).decision, 'block');
-    assert.match(JSON.parse(output).reason, /without the full presentation/u);
-    assert.equal(stop('давай планируй работу, с чего начинаем', FREE_FORM, { stop_hook_active: true }), '');
+  test('a question about the first of three presented tasks passes once the owner names it', () => {
+    stop('давай планируй', THREE_TASKS);
+    const state = JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
+    assert.deepEqual(state.tasks.map((/** @type {{ number: number }} */ task) => task.number), [1, 2, 3]);
+    assert.equal(state.task, null);
+    const context = JSON.parse(ownerSays('Давай начнем с первой задачи. Нам, наверное, надо сначала регистрация, правильно? Или нет?')).hookSpecificOutput.additionalContext;
+    assert.match(context, /«Регистрация пользователей» is taken/u);
+    assert.equal(readStage(), 'taken');
+    assert.equal(preToolUse('AskUserQuestion', { questions: [ask('Как человек регистрируется?', ['Через бота', 'Почта и пароль'])] }), null);
+  });
+
+  test('an answer that breaks the format is never sent back: the agent gets a note with the next message, once', () => {
+    assert.equal(stop('давай планируй работу, с чего начинаем', FREE_FORM), '');
+    const context = JSON.parse(ownerSays('ну?')).hookSpecificOutput.additionalContext;
+    assert.match(context, /Your previous answer offered two or more ways/u);
+    assert.doesNotMatch(JSON.parse(ownerSays('ну?')).hookSpecificOutput.additionalContext, /Your previous answer/u);
     assert.equal(stop('что там с тестами?', 'Все тесты проходят.'), '');
+    assert.doesNotMatch(JSON.parse(ownerSays('ок')).hookSpecificOutput.additionalContext, /Your previous answer/u);
   });
 
   test('the agent cannot move the stage itself', () => {
@@ -284,7 +335,7 @@ describe('the order of work in hooks', () => {
 
   test('outside an SDS project nothing is recorded or refused', () => {
     const other = createRepo(path.join(sandbox.workRoot, 'other'));
-    const output = runSds({ sandbox, args: ['stop'], stdin: JSON.stringify({ session_id: SESSION, cwd: other, transcript_path: writeTranscript([{ role: 'user', text: 'x' }, { role: 'assistant', text: FREE_FORM }]), last_assistant_message: FREE_FORM }) });
+    const output = runSds({ sandbox, args: ['stop'], stdin: JSON.stringify({ session_id: SESSION, cwd: other, transcript_path: writeTranscript([{ role: 'user', text: 'x' }, { role: 'assistant', text: PRESENTATION }]), last_assistant_message: PRESENTATION }) });
     assert.equal(output.stdout.trim(), '');
     assert.equal(readStage(), null);
   });
