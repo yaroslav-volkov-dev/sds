@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, test } from 'node:test';
 import { writesCode } from '../lib/code-write-check.mjs';
 import { answerProblemNote, countSentences, endsWithTextPoll, fullPresentationOf, offersOptions } from '../lib/presentation.mjs';
 import { givesEstimate, namedTaskOf, stateAfterAgent, stateAfterOwner } from '../lib/work-order.mjs';
+import { TERMS } from '../lib/language.mjs';
 import { createRepo, createSandbox, firstCommitsOf, projectEntry, runSds, sdsDirFor, writeRegistry } from './helpers.mjs';
 
 const PRESENTATION = `**2/5 — Копирование только своего брокера**
@@ -23,6 +24,9 @@ const PRESENTATION = `**2/5 — Копирование только своего
 /** The fish-can-fly answer of 2026-12-21: options in free form, several sentences each. */
 const FREE_FORM = `По задаче с копированием есть два пути. Вариант А: сверять владельца на сервере перед копированием; это надёжно, закрывает и приложение, и API, но нужна правка в бэкенде. Вариант Б: спрятать кнопку в приложении; это быстро, но запрос через API всё равно пройдёт.`;
 
+/** The note on an answer, in Russian terms. @param {string} text */
+const noteRu = (text) => answerProblemNote(text, TERMS.ru);
+
 /** @param {string} from @param {string} to */
 const changed = (from, to) => PRESENTATION.replace(from, to);
 
@@ -38,7 +42,7 @@ const THREE_TASKS = [
 describe('the presentation format', () => {
   test('a presentation in the owner format passes and names its task', () => {
     assert.equal(fullPresentationOf(PRESENTATION)?.task, 'Копирование только своего брокера');
-    assert.equal(answerProblemNote(PRESENTATION), null);
+    assert.equal(noteRu(PRESENTATION), null);
   });
 
   test('headings as Markdown headings, bold with text after them, and in Ukrainian or English are read', () => {
@@ -50,7 +54,7 @@ describe('the presentation format', () => {
     ];
     variants.forEach((text) => {
       assert.ok(fullPresentationOf(text), text);
-      assert.equal(answerProblemNote(text), null, text);
+      assert.equal(noteRu(text), null, text);
     });
   });
 
@@ -64,18 +68,18 @@ describe('the presentation format', () => {
       [changed('не сверяет владельца.', 'не сверяет владельца в `src/copy.ts`.'), /names files or lines/u],
       [changed('**Последствия**\nЛюбой', '**Последствия**\nПервый абзац.\n\nЛюбой'), /more than one paragraph/u],
     ];
-    cases.forEach(([text, reason]) => assert.match(answerProblemNote(String(text)) ?? '', /** @type {RegExp} */ (reason), String(text)));
+    cases.forEach(([text, reason]) => assert.match(noteRu(String(text)) ?? '', /** @type {RegExp} */ (reason), String(text)));
   });
 
   test('a short closing question right after the options, and abbreviations, do not break the format', () => {
-    assert.equal(answerProblemNote(PRESENTATION.replace('брокерам.\n\nБерём?', 'брокерам.\nБерём?')), null);
+    assert.equal(noteRu(PRESENTATION.replace('брокерам.\n\nБерём?', 'брокерам.\nБерём?')), null);
     assert.equal(countSentences('Это т. е. одна фраза, см. выше, и т.д. до конца.'), 1);
     assert.equal(countSentences('Версия 1.5 вышла. Файл index.ts тоже.'), 2);
   });
 
   test('two or more ways without the full presentation are sent back', () => {
     assert.equal(offersOptions(FREE_FORM), true);
-    assert.match(answerProblemNote(FREE_FORM) ?? '', /without the full presentation/u);
+    assert.match(noteRu(FREE_FORM) ?? '', /without the full presentation/u);
     assert.equal(offersOptions('Рекомендую сверять на сервере. Альтернатива — спрятать кнопку.'), true);
     assert.equal(offersOptions('Option 1: the server check.\nOption 2: hide the button.'), true);
     assert.equal(offersOptions('Есть два пути. Я бы взял проверку на сервере.'), true);
@@ -87,9 +91,9 @@ describe('the presentation format', () => {
       'I recommend React Query; an alternative would be SWR, but it lacks mutations.',
       'Вариант 1 из прошлого обсуждения уже реализован, вариант 2 не понадобился.',
       'Функция принимает option A и option B, обе проверены.',
-    ].forEach((text) => assert.equal(answerProblemNote(text), null, text));
-    assert.equal(answerProblemNote(changed('потому что сервер', 'потому что сервер на Next.js')), null);
-    assert.equal(answerProblemNote(changed('**Проблема**\nКнопка', 'Проблема: Кнопка')), null);
+    ].forEach((text) => assert.equal(noteRu(text), null, text));
+    assert.equal(noteRu(changed('потому что сервер', 'потому что сервер на Next.js')), null);
+    assert.equal(noteRu(changed('**Проблема**\nКнопка', 'Проблема: Кнопка')), null);
   });
 
   test('a plain answer, a report and a single recommendation pass', () => {
@@ -99,7 +103,7 @@ describe('the presentation format', () => {
       'Нашёл причину: сервер не сверяет владельца. Поправлю одной строкой в проверке доступа. Сделать?',
       'Вариант А из прошлого показа уже в работе.',
       '```\nВариант А\nВариант Б\n```\nЭто пример из логов.',
-    ].forEach((text) => assert.equal(answerProblemNote(text), null, text));
+    ].forEach((text) => assert.equal(noteRu(text), null, text));
   });
 
   test('a question with options written in text is sent back as a poll', () => {

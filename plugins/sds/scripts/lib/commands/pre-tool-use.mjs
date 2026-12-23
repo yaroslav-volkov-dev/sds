@@ -1,4 +1,5 @@
 import { writesCode } from '../code-write-check.mjs';
+import { readTerms } from '../language.mjs';
 import { fullPresentationOf } from '../presentation.mjs';
 import { checkShellWrite, renderShellRefusal } from '../shell-check.mjs';
 import { isStartWord, notStartedReason, notTakenNote, readPollAnswers, readWorkState, saveWorkState, waitsForStart } from '../work-order.mjs';
@@ -38,8 +39,9 @@ const questionTextOf = (question) =>
  * a presented task the owner has not taken yet (a review finding, whose presentation is in the question, passes). It
  * is told to the agent and the poll goes on: a refused poll shows the owner an error and helps nobody.
  * @param {Record<string, unknown>} hookInput @param {import('../work-order.mjs').WorkState | null} state
+ * @param {import('../language.mjs').Terms} terms
  */
-const questionNote = (hookInput, state) => {
+const questionNote = (hookInput, state, terms) => {
   const toolInput = hookInput.tool_input;
   const questions = toolInput !== null && typeof toolInput === 'object' && 'questions' in toolInput && Array.isArray(toolInput.questions) ? toolInput.questions : [];
   const [question] = questions;
@@ -48,7 +50,7 @@ const questionNote = (hookInput, state) => {
   const notes = [
     questions.length > 1 ? ONE_QUESTION_NOTE : null,
     labels.length === 2 && labels.every((label) => YES_OR_NO.test(label)) ? YES_NO_NOTE : null,
-    isNotTaken ? notTakenNote(state) : null,
+    isNotTaken ? notTakenNote(state, terms) : null,
   ].filter((text) => text !== null);
   return notes.length === 0 ? null : notes.join(' ');
 };
@@ -64,7 +66,7 @@ const workOrderCheck = (hookInput, context) => {
   const state = sessionId === null ? null : readWorkState(context.locations.sdsRoot, sessionId);
   if (hookInput.tool_name === ASK_TOOL) {
     const cwd = context.cwdGiven ? context.cwd : (stringOrNull(hookInput.cwd) ?? context.cwd);
-    const text = findSdsDir({ cwd, locations: context.locations, now: context.now }) === null ? null : questionNote(hookInput, state);
+    const text = findSdsDir({ cwd, locations: context.locations, now: context.now }) === null ? null : questionNote(hookInput, state, readTerms(context.locations.registryPath));
     return text === null ? null : { note: text };
   }
   if (sessionId === null || state === null || !waitsForStart(state)) return null;
@@ -74,7 +76,7 @@ const workOrderCheck = (hookInput, context) => {
     saveWorkState(context.locations.sdsRoot, sessionId, state, { stage: 'started', task: state.task, tasks: state.tasks }, context.now);
     return null;
   }
-  return { deny: notStartedReason(state) };
+  return { deny: notStartedReason(state, readTerms(context.locations.registryPath)) };
 };
 
 /** The owner chose «Начинай» in a poll of this turn. @param {Record<string, unknown>} hookInput */

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { clearPendingEdits, readPendingEdits, recordsBehaviourCheck } from '../agent-edits.mjs';
+import { readTerms } from '../language.mjs';
 import { answerProblemNote, presentedTasksOf } from '../presentation.mjs';
 import { findScopeProblem, isTaskAnalysis, readLastTurn } from '../scope.mjs';
 import { asksToStart, givesEstimate, readWorkState, saveAnswerNote, saveWorkState, stateAfterAgent } from '../work-order.mjs';
@@ -69,7 +70,7 @@ export const runStop = (context) => {
     if (!isContinuation) logScopeProblem(context, sdsDir, transcriptPath, turn, answer);
     const sessionId = stringOrNull(hookInput.session_id);
     if (sessionId !== null) recordAgentStep(context, sessionId, turn, answer);
-    if (sessionId !== null) saveAnswerNote(context.locations.sdsRoot, sessionId, answerProblemNote(answer), context.now);
+    if (sessionId !== null) saveAnswerNote(context.locations.sdsRoot, sessionId, answerProblemNote(answer, readTerms(context.locations.registryPath)), context.now);
     const isChecked = sessionId !== null && readPendingEdits(context.locations.sdsRoot, sessionId) !== null && recordsBehaviourCheck(turn.commands);
     if (isChecked && sessionId !== null) clearPendingEdits(context.locations.sdsRoot, sessionId);
     return succeed('');

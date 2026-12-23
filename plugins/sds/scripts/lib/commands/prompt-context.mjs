@@ -1,6 +1,7 @@
 import { isTaskAnalysis, SCOPE_RULE } from '../scope.mjs';
 import { searchSds } from '../sds-search.mjs';
 import { leadCheckReason, readPendingEdits } from '../agent-edits.mjs';
+import { readTerms } from '../language.mjs';
 import { describeWorkState, readWorkState, saveWorkState, stateAfterOwner, takeAnswerNote } from '../work-order.mjs';
 import { findSdsDir } from './find-sds-dir.mjs';
 import { parseHookInput, readOwnerTextRule, readWorkOrderRule, succeed } from './shared.mjs';
@@ -40,9 +41,10 @@ const renderContext = ({ sdsDir, lines, withScopeRule, ownerTextRule, workOrderR
  * agent's previous answer and the reminder about code edited by agents and not yet checked, for the agent before it
  * answers.
  * @param {import('./shared.mjs').CommandContext} context @param {unknown} sessionId @param {string} prompt @param {boolean} inSds
+ * @param {import('../language.mjs').Terms} terms
  * @returns {string[]}
  */
-const recordOwnerWord = (context, sessionId, prompt, inSds) => {
+const recordOwnerWord = (context, sessionId, prompt, inSds, terms) => {
   const session = stringOrNull(sessionId);
   if (session === null) return [];
   const before = readWorkState(context.locations.sdsRoot, session);
@@ -51,7 +53,7 @@ const recordOwnerWord = (context, sessionId, prompt, inSds) => {
   saveWorkState(context.locations.sdsRoot, session, before, after, context.now);
   const pending = readPendingEdits(context.locations.sdsRoot, session);
   const leadCheck = pending === null ? null : leadCheckReason(pending.files);
-  return [describeWorkState(after), takeAnswerNote(context.locations.sdsRoot, session), leadCheck].filter((text) => text !== null);
+  return [describeWorkState(after, terms), takeAnswerNote(context.locations.sdsRoot, session), leadCheck].filter((text) => text !== null);
 };
 
 /**
@@ -69,12 +71,13 @@ export const runPromptContext = (context) => {
     if (prompt === null) return succeed('');
     const cwd = context.cwdGiven ? context.cwd : (stringOrNull(hookInput.cwd) ?? context.cwd);
     const sdsDir = findSdsDir({ cwd, locations: context.locations, now: context.now });
-    const workNotes = recordOwnerWord(context, hookInput.session_id, prompt, sdsDir !== null);
+    const terms = readTerms(context.locations.registryPath);
+    const workNotes = recordOwnerWord(context, hookInput.session_id, prompt, sdsDir !== null, terms);
     if (sdsDir === null) return succeed('');
     const lines = searchSds({ sdsDir, prompt });
     const withScopeRule = isTaskAnalysis(prompt);
     const ownerTextRule = readOwnerTextRule(context.scriptPath);
-    const workOrderRule = readWorkOrderRule(context.scriptPath);
+    const workOrderRule = readWorkOrderRule(context.scriptPath, terms);
     const isSilent = lines.length === 0 && !withScopeRule && ownerTextRule === null && workOrderRule === null && workNotes.length === 0;
     return succeed(isSilent ? '' : JSON.stringify(renderContext({ sdsDir, lines, withScopeRule, ownerTextRule, workOrderRule, workNotes })));
   } catch {

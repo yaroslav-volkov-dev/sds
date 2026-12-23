@@ -255,32 +255,33 @@ const describeTask = (state) => (state.task === null ? 'The task' : `The task «
 const listTasks = (tasks) => tasks.map(({ number, name }) => `${number}. «${name}»`).join(', ');
 
 /**
- * Where the work stands, for the agent before it answers: what is on the table and what the next step is.
- * @param {WorkState | null} state @returns {string | null}
+ * Where the work stands, for the agent before it answers: what is on the table and what the next step is, in the
+ * words of the plugin's language.
+ * @param {WorkState | null} state @param {import('./language.mjs').Terms} terms @returns {string | null}
  */
-export const describeWorkState = (state) => {
+export const describeWorkState = (state, terms) => {
   if (state === null || state.stage === 'started') return null;
   if (state.stage === 'presented') {
     const onTable = state.tasks.length > 1 ? `Presented and not taken yet: ${listTasks(state.tasks)}.` : `${describeTask(state)} is presented and not taken yet.`;
-    return `Work order now: ${onTable} Your questions about a task come only after the owner takes it ("берём" or names it); until then the only question is «Берём?», in plain text. A review finding is the exception: its presentation goes into the poll itself.`;
+    return `Work order now: ${onTable} Your questions about a task come only after the owner takes it («${terms.take}» or names it); until then the only question is «${terms.takeQuestion}», in plain text. A review finding is the exception: its presentation goes into the poll itself.`;
   }
   if (state.stage === 'taken') {
-    return `Work order now: ${describeTask(state)} is taken. Next: your questions, one per AskUserQuestion call, then the estimate (size and risk); code waits for the owner's "начинай".`;
+    return `Work order now: ${describeTask(state)} is taken. Next: your questions, one per AskUserQuestion call, then the estimate (size and risk); code waits for the owner's «${terms.start}».`;
   }
-  return `Work order now: ${describeTask(state)} is estimated. Code waits for the owner's "начинай".`;
+  return `Work order now: ${describeTask(state)} is estimated. Code waits for the owner's «${terms.start}».`;
 };
 
-/** A note on a poll that breaks the order of work; it does not stop the poll. @param {WorkState} state */
-export const notTakenNote = (state) =>
-  `${describeTask(state)} is presented but the owner has not taken it ("берём"). Questions about it come only after that (sds:task-presentation): next time ask «Берём?» in plain text first.`;
+/** A note on a poll that breaks the order of work; it does not stop the poll. @param {WorkState} state @param {import('./language.mjs').Terms} terms */
+export const notTakenNote = (state, terms) =>
+  `${describeTask(state)} is presented but the owner has not taken it («${terms.take}»). Questions about it come only after that (sds:task-presentation): next time ask «${terms.takeQuestion}» in plain text first.`;
 
-/** Why code waits. @param {WorkState} state */
-export const notStartedReason = (state) => {
+/** Why code waits. @param {WorkState} state @param {import('./language.mjs').Terms} terms */
+export const notStartedReason = (state, terms) => {
   const step =
     state.stage === 'presented'
       ? 'it is presented and not taken yet'
       : state.stage === 'taken'
         ? 'it is taken, but not estimated and started yet'
-        : 'it is estimated, and the owner has not said "начинай" yet';
-  return `${describeTask(state)} waits for the owner: ${step}. Code is written only after the owner's "начинай", which follows the estimate (sds:task-presentation). Finish the step you are at; if the owner asked for this change in other words, ask «Начинать?» in plain text.`;
+        : `it is estimated, and the owner has not said «${terms.start}» yet`;
+  return `${describeTask(state)} waits for the owner: ${step}. Code is written only after the owner's «${terms.start}», which follows the estimate (sds:task-presentation). Finish the step you are at; if the owner asked for this change in other words, ask «${terms.startQuestion}» in plain text.`;
 };

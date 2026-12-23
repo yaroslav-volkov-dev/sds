@@ -30,6 +30,7 @@ const SIGNAL_FIELDS = ['firstCommits', 'remotes', 'paths'];
  * @property {number} version
  * @property {Record<string, ProjectEntry>} projects
  * @property {IgnoredEntry[]} ignored
+ * @property {string} [language] the plugin's language on this machine: en, uk or ru (language.mjs); English when absent
  *
  * @typedef {{ status: 'missing' } | { status: 'invalid', error: string } | { status: 'ok', registry: Registry }} RegistryRead
  */

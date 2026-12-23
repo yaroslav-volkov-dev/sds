@@ -1,6 +1,6 @@
 /**
  * The owner's presentation format (sds:task-presentation), read from an answer of the agent: a title «N/M — name» and
- * three sections (Проблема / Последствия or Что даёт / Как сделать), each one paragraph of one or two sentences, one
+ * three sections (The problem / Consequences or What it gives / How to do it, in any of the plugin's languages), each one paragraph of one or two sentences, one
  * sentence per option. An answer that offers two or more ways without it, a presentation that breaks it, and a
  * question with options left in text instead of a poll are sent back by the Stop hook. Every check here is built to
  * miss rather than to send back a good answer: a plain explanation or report must pass.
@@ -16,8 +16,6 @@ const SECTION_NAMES = {
   effect: 'последствия|что\\s+да[её]т|наслідки|що\\s+дає|consequences|what\\s+it\\s+gives',
   how: 'как\\s+сделать|як\\s+зробити|how\\s+to\\s+do\\s+it|how\\s+to\\s+do',
 };
-/** @type {Record<SectionKey, string>} */
-const SECTION_LABELS = { problem: 'Проблема', effect: 'Последствия', how: 'Как сделать' };
 const SECTION_KEYS = /** @type {SectionKey[]} */ (Object.keys(SECTION_NAMES));
 const ALL_SECTION_NAMES = Object.values(SECTION_NAMES).join('|');
 /** A section heading: a Markdown heading, a bold name with the text after it, or the name alone on its line. */
@@ -144,13 +142,13 @@ const sectionText = (presentation, key) => {
 };
 
 /**
- * What breaks the format in one presentation, one short phrase each.
- * @param {Presentation} presentation @returns {string[]}
+ * What breaks the format in one presentation, one short phrase each, with the section names of the plugin's language.
+ * @param {Presentation} presentation @param {import('./language.mjs').Terms} terms @returns {string[]}
  */
-export const formatProblemsOf = (presentation) =>
+export const formatProblemsOf = (presentation, terms) =>
   SECTION_KEYS.flatMap((key) => {
     const lines = sectionText(presentation, key);
-    const label = SECTION_LABELS[key];
+    const label = { problem: terms.problem, effect: terms.consequences, how: terms.how }[key];
     const text = lines.filter((line) => !isBlank(line)).join(' ');
     const problems = [
       paragraphsOf(lines).length > 1 ? `«${label}» has more than one paragraph` : null,
@@ -214,24 +212,25 @@ export const endsWithTextPoll = (text) => {
   return (after.length >= MIN_OPTIONS && isChoice) || (listBefore.length >= MIN_OPTIONS && WHICH_QUESTION.test(question)) || labelled >= MIN_OPTIONS;
 };
 
-const FORMAT =
-  'the format of sds:task-presentation: a title «N/M — name», then the sections Проблема / Последствия (Что даёт for a feature) / Как сделать, each one paragraph of one or two sentences; in «Как сделать» one sentence per option, the recommended one first; no lists, questions, estimate, files or lines inside';
+/** The format, in the words of the plugin's language. @param {import('./language.mjs').Terms} terms */
+const formatOf = (terms) =>
+  `the format of sds:task-presentation: a title «N/M — name», then the sections ${terms.problem} / ${terms.consequences} (${terms.gives} for a feature) / ${terms.how}, each one paragraph of one or two sentences; in «${terms.how}» one sentence per option, the recommended one first; no lists, questions, estimate, files or lines inside`;
 
 /**
  * What the answer broke, as a note the agent gets before its next answer; null when it keeps to the format. The answer
  * itself is never sent back: the owner has already seen it.
- * @param {string} answer @returns {string | null}
+ * @param {string} answer @param {import('./language.mjs').Terms} terms @returns {string | null}
  */
-export const answerProblemNote = (answer) => {
+export const answerProblemNote = (answer, terms) => {
   const presentations = readPresentations(answer).filter(isFull);
-  const formatProblems = presentations.flatMap((presentation) => formatProblemsOf(presentation));
+  const formatProblems = presentations.flatMap((presentation) => formatProblemsOf(presentation, terms));
   const notes = [
     presentations.length === 0 && offersOptions(answer)
-      ? `offered two or more ways to solve something without the full presentation; such an answer uses ${FORMAT}, and one obvious way is said in one or two lines`
+      ? `offered two or more ways to solve something without the full presentation; such an answer uses ${formatOf(terms)}, and one obvious way is said in one or two lines`
       : null,
-    formatProblems.length > 0 ? `broke the presentation format (${[...new Set(formatProblems)].join('; ')}); keep to ${FORMAT}` : null,
+    formatProblems.length > 0 ? `broke the presentation format (${[...new Set(formatProblems)].join('; ')}); keep to ${formatOf(terms)}` : null,
     endsWithTextPoll(answer)
-      ? 'ended with a question whose options were written in the text; such a question is a poll (AskUserQuestion, one question per call), a yes-or-no question stays in plain text, and right after a presentation the only question is «Берём?»'
+      ? `ended with a question whose options were written in the text; such a question is a poll (AskUserQuestion, one question per call), a yes-or-no question stays in plain text, and right after a presentation the only question is «${terms.takeQuestion}»`
       : null,
   ].filter((note) => note !== null);
   return notes.length === 0 ? null : `Your previous answer ${notes.join('; it also ')}. Keep to this from this answer on; do not rewrite the old answer.`;

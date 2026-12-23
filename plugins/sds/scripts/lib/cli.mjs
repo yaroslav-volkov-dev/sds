@@ -2,6 +2,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { runIgnore } from './commands/ignore.mjs';
 import { runInit } from './commands/init.mjs';
+import { runLanguage } from './commands/language.mjs';
 import { runLink } from './commands/link.mjs';
 import { runMigrate } from './commands/migrate.mjs';
 import { runPreToolUse } from './commands/pre-tool-use.mjs';
@@ -31,6 +32,7 @@ const COMMANDS = {
   ignore: runIgnore,
   migrate: runMigrate,
   role: runRole,
+  language: runLanguage,
 };
 
 const OPTIONS = /** @type {const} */ ({
@@ -43,7 +45,7 @@ const OPTIONS = /** @type {const} */ ({
 });
 
 const USAGE =
-  'sds.mjs session-start | pre-tool-use | prompt-context | stop | subagent-stop | write <file> [--replace] | append <file> | edit <file> [--all] (text on stdin) | status [--json] | init [--json] | link <key> | link --new <key> | ignore | migrate --key <key> | role "<role>", each with optional --cwd <dir>';
+  'sds.mjs session-start | pre-tool-use | prompt-context | stop | subagent-stop | write <file> [--replace] | append <file> | edit <file> [--all] (text on stdin) | status [--json] | init [--json] | link <key> | link --new <key> | ignore | migrate --key <key> | role "<role>" | language [en|uk|ru], each with optional --cwd <dir>';
 
 /** @param {string} message @returns {import('./commands/shared.mjs').CommandResult} */
 const fail = (message) => ({ exitCode: 1, stdout: '', stderr: `${message.replace(/\s*\n\s*/g, ' ')}\n` });

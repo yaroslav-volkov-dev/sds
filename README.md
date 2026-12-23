@@ -13,7 +13,7 @@ The plugin:
 - checks every write into an SDS folder and refuses the ones that break the rules: a task with no feature map or off the map, a list of independent fixes filed as one task or as a cross-cutting task, a plan or a split across branches inside `task.md`, a task without its size and risk, a roadmap of a task that is not Extra Large (only problems a write brings in count, so older files stay editable); and it refuses Bash and PowerShell commands that write into an SDS folder, since their writes cannot be checked;
 - when the owner asks to analyse or estimate a task, makes Claude check its whole scope and record it in the task's `task.md`, and sends the answer back once when it gives hours without that record or is too long to read: the chat gets the conclusion, SDS gets the details;
 - when an agent that changed code stops, asks it to list its behaviour changes (once, if its report has none), and remembers the edited files; while such edits are not yet checked, reminds Claude with every message of the owner to read the diffs against the old version and record a `Behaviour check:` line in the task's logbook (never by sending an answer back);
-- keeps the order of work on a task: presentation → the owner's «берём» → Claude's questions → the estimate → the owner's «начинай» → code. The plugin reads «берём» (or the task the owner names among several presented: «давай с первой», «начнём с Binance») and «начинай» from the owner's messages and the presentations and the estimate from Claude's answers, and keeps the stage per session in `~/.claude/sds/.work-order/`, which only its hooks write. Only code written between a presentation or an estimate and «начинай» (file tools, and shell redirects, copies, `sed -i` and the like into the repository) is refused. Nothing else shows the owner a refusal: a poll with several questions, a yes-or-no poll or a question about a task not taken yet goes on with a note to Claude, and an answer that offers two or more ways without the full presentation format, breaks that format, or ends with a question whose options are written in text is not sent back; Claude gets the note with the owner's next message. The order, the format, the poll rules and where the work stands are given with every message;
+- keeps the order of work on a task: presentation → the owner's «take it» → Claude's questions → the estimate → the owner's «start» → code (the words of the plugin's language, see "Language"). The plugin reads «take it» (or the task the owner names among several presented: «let's start with the first», «take Binance») and «start» from the owner's messages and the presentations and the estimate from Claude's answers, and keeps the stage per session in `~/.claude/sds/.work-order/`, which only its hooks write. Only code written between a presentation or an estimate and «start» (file tools, and shell redirects, copies, `sed -i` and the like into the repository) is refused. Nothing else shows the owner a refusal: a poll with several questions, a yes-or-no poll or a question about a task not taken yet goes on with a note to Claude, and an answer that offers two or more ways without the full presentation format, breaks that format, or ends with a question whose options are written in text is not sent back; Claude gets the note with the owner's next message. The order, the format, the poll rules and where the work stands are given with every message;
 - on every message, searches the project's SDS for what the message is about and gives Claude the best lines with their paths (at most 12 lines, 1500 characters), so questions about the project's history are answered from its records, not from memory. Russian and Ukrainian work words also find their English names (бекенд → backend), and a word finds its other names from `domain.md`.
 
 ## Install
@@ -38,6 +38,7 @@ A local copy works too: `/plugin marketplace add ./path/to/sds`. From a shell: `
 | `/sds:link` | Link this folder to an SDS project, create a new one, or mark "no SDS here" |
 | `/sds:migrate` | Move an SDS kept inside the repository (`.claude/sds/`) out of it |
 | `/sds:role` | Record what this repository is in its project ("mobile app", "backend"); every session of the project then lists its repositories and their current paths |
+| `/sds:language` | Show or choose the plugin's language on this machine: `en` (default), `uk` or `ru` |
 | `/sds:status` | Show what the plugin sees for this folder |
 | `sds:rules` | The full SDS rules; Claude loads them before writing SDS files and before estimating a task |
 | `sds:task-presentation` | How a task is presented to the owner, and the order of work after it |
@@ -45,6 +46,19 @@ A local copy works too: `/plugin marketplace add ./path/to/sds`. From a shell: `
 | `sds:git` | Commits, branches and pull requests: the ticket prefix from SDS, merge and never rebase |
 | `sds:delegate` | Handing code work to agents: the brief that keeps everything not asked for as it was, the plan check, the lead's read of every diff |
 | `sds:review` | Two steps: the self-check inside the work, in layers chosen by size and risk, whose plain findings are fixed without the owner; the deep review only on the owner's word, which only reports and is gone through with him |
+
+## Language
+
+The plugin speaks one language per machine, kept as `language` in `~/.claude/sds/registry.json`: `en` by default, `uk` or `ru`. `/sds:init` asks for it once; `/sds:language` shows or changes it. It sets the words Claude is told to use: the section names of a task presentation and the questions after it. The owner's own words are understood in all three languages, whatever is chosen.
+
+| | en (default) | uk | ru |
+|---|---|---|---|
+| Take a task | take it | беремо | берём |
+| Claude asks | Take it? | Беремо? | Берём? |
+| Start the work | start | починай | начинай |
+| Claude asks | Start? | Починати? | Начинать? |
+| Presentation sections | The problem / Consequences (What it gives) / How to do it | Проблема / Наслідки (Що дає) / Як зробити | Проблема / Последствия (Что даёт) / Как сделать |
+| Choose one of several tasks | let's start with the first · take Binance | давай з першої · беремо Binance | давай с первой · берём Binance |
 
 ## How a project is recognised
 

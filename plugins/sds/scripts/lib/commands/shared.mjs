@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SdsError } from '../errors.mjs';
 import { isDirectory } from '../fs-utils.mjs';
+import { fillTerms } from '../language.mjs';
 import { memoryTargetOf } from '../locations.mjs';
 import { describeMemoryLink, ensureMemoryLink, resolveMemoryLocation } from '../memory-link.mjs';
 import { pathsEqual } from '../normalize.mjs';
@@ -111,8 +112,15 @@ export const readConstitution = (scriptPath) => readRulesFile(scriptPath, 'const
 /** How to write to the owner: given with every message, where the session context has no room left. @param {string} scriptPath */
 export const readOwnerTextRule = (scriptPath) => readRulesFile(scriptPath, 'owner-text.md');
 
-/** The order of work on a task, the presentation format and polls: given with every message, like the rule above. @param {string} scriptPath */
-export const readWorkOrderRule = (scriptPath) => readRulesFile(scriptPath, 'work-order.md');
+/**
+ * The order of work on a task, the presentation format and polls: given with every message, like the rule above. A
+ * template: its `{{take}}`, `{{start}}` and other terms are filled in the plugin's language.
+ * @param {string} scriptPath @param {import('../language.mjs').Terms} terms
+ */
+export const readWorkOrderRule = (scriptPath, terms) => {
+  const template = readRulesFile(scriptPath, 'work-order.md');
+  return template === null ? null : fillTerms(template, terms);
+};
 
 /**
  * @typedef {object} MemoryLinkOutcome

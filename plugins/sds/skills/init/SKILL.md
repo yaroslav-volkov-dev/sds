@@ -32,7 +32,9 @@ The owner ran `/sds:init`. Speak the owner's language, keep every report to a fe
 
 3. **Report** in a few lines: the keys imported and how many repositories each has, the rows it could not read (quote each and say why), whether `INDEX.md` was renamed. Nothing to import: say SDS is ready and projects are added one at a time, each when it is first opened.
 
-4. **This project.** Run `status --json` again (same command as in step 1) and finish with one line:
+4. **Language.** Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/sds.mjs" language`. If it says "not chosen yet", ask one question with AskUserQuestion: "Which language should SDS use?", options English (en), Українська (uk), Русский (ru), the one matching the owner's messages first; then run the same command with the chosen code. Already chosen: say nothing about it.
+
+5. **This project.** Run `status --json` again (same command as in step 1) and finish with one line:
    - recognised: name the key and the SDS path; the SDS rules and the memory link arrive with the next session (or after `/clear`);
    - SDS inside the repository: remind about `/sds:migrate`, nothing else;
    - marked "no SDS": say so;
