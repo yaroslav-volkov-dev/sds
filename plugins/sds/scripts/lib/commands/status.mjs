@@ -3,6 +3,7 @@ import { describeSignal, describeUnknownReason } from '../context.mjs';
 import { isDirectory } from '../fs-utils.mjs';
 import { memoryTargetOf, sdsDirOf } from '../locations.mjs';
 import { inspectMemoryDir, listMergeDirs, resolveMemoryLocation } from '../memory-link.mjs';
+import { readPluginVersion } from '../plugin-version.mjs';
 import { recognizeProject } from '../recognize.mjs';
 import { findProjectEntry, listProjectKeys, loadRegistry, repoKeyOf } from '../registry.mjs';
 import { assertNoPositionals, readProjectForCommand, succeed, succeedWithJson } from './shared.mjs';
@@ -57,6 +58,7 @@ const buildStatusReport = (context) => {
   const key = recognition?.status === 'found' ? recognition.key : null;
   const sessionStart = decideSessionStartMode(registryRead.status, project, recognition);
   return {
+    plugin: { version: readPluginVersion(context.scriptPath), scriptPath: context.scriptPath },
     configRoot: locations.configRoot,
     registry: {
       path: locations.registryPath,
@@ -174,6 +176,7 @@ const renderStatusText = (report) => {
     ? `Project: ${project.root} (git; ${gitDetails.join('; ')}).`
     : `Project: ${project.root} (not a git repository).`;
   return [
+    `Plugin: sds ${report.plugin.version ?? 'version unknown'} (${report.plugin.scriptPath}).`,
     `Config root: ${report.configRoot}`,
     registryLines[registry.state],
     legacy.indexV1 === null ? null : `SDS v1 index not imported yet: ${legacy.indexV1}.`,

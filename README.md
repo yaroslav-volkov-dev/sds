@@ -96,6 +96,14 @@ Nothing leaves your machine: the plugin reads git metadata and writes only under
 
 `npm test` runs the script's tests with `node --test`. `claude plugin validate plugins/sds` checks the plugin.
 
+**Releasing.** Claude Code updates an installed plugin only when its version changes, so every push that changes the plugin is a release:
+
+1. raise `version` in `plugins/sds/.claude-plugin/plugin.json` (a feature raises the minor number, a fix the patch number);
+2. add its section at the top of [CHANGELOG.md](CHANGELOG.md); `npm test` fails while the two differ;
+3. commit, tag `v<version>`, push with the tag: `git push && git push origin v<version>`.
+
+Users then get it with `/plugin update sds@sds` (or the background auto-update); `/sds:status` shows the version a session runs.
+
 ## License
 
 MIT

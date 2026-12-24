@@ -15,6 +15,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/sds.mjs" status --json
 
 Explain it in plain words, in the owner's language, in three to six short lines. No raw JSON, no field names. Cover only what applies:
 
+- the plugin's version (from `plugin.version`), so the owner can tell whether an update arrived;
 - whether SDS is set up on this machine;
 - this project: linked to which key and by what (the repository's first commit, its address, or the folder path); or why it was not recognised and which keys are candidates; or that the owner chose "no SDS" here;
 - an SDS still inside the repository, or an older `INDEX.md` not imported yet;
