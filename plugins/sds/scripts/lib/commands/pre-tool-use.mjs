@@ -1,88 +1,133 @@
 import { writesCode } from '../code-write-check.mjs';
 import { readTerms } from '../language.mjs';
-import { fullPresentationOf } from '../presentation.mjs';
+import { readJsonFile, writeJsonAtomic } from '../fs-utils.mjs';
+import { checkPoll, questionsOf } from '../poll.mjs';
+import { sessionFileOf } from '../session-files.mjs';
 import { checkShellWrite, renderShellRefusal } from '../shell-check.mjs';
-import { isStartWord, notStartedReason, notTakenNote, readPollAnswers, readWorkState, saveWorkState, waitsForStart } from '../work-order.mjs';
+import {
+  canAskStart,
+  notStartableProblem,
+  notStartedReason,
+  readWorkState,
+  savePendingPoll,
+  saveWorkState,
+  stateAfterPresentation,
+  waitsForStart,
+} from '../work-order.mjs';
 import { locateSdsFile } from '../write-check.mjs';
 import { findSdsDir } from './find-sds-dir.mjs';
 import { describeSdsFileCommands } from './sds-file.mjs';
-import { parseHookInput, succeed } from './shared.mjs';
+import fs from 'node:fs';
+import { parseHookInput, readWorkOrderRule, stringOrNull, succeed } from './shared.mjs';
 
 const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit']);
 const ASK_TOOL = 'AskUserQuestion';
-const YES_OR_NO = /^\s*(?:да|нет|так|ні|yes|no)(?!\p{L})/iu;
-
-const ONE_QUESTION_NOTE = 'This poll asks several questions: one question per AskUserQuestion call (sds:task-presentation), the next after the answer.';
-const YES_NO_NOTE = 'This poll is a bare yes or no: such a question is asked in plain text, as the last line of an answer.';
+/** Every this many polls in a row the plugin could not show, the owner gets one line about it. */
+const KEPT_POLLS_NOTICE_EVERY = 3;
 
 /** @param {string} reason */
 const deny = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
 
-/** A note for the agent that lets the call through: the owner sees no refusal. @param {string} text */
-const note = (text) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: text } });
-
-/** @param {unknown} value */
-const stringOrNull = (value) => (typeof value === 'string' && value !== '' ? value : null);
-
-/** @param {unknown} question */
-const optionLabelsOf = (question) => {
-  const options = question !== null && typeof question === 'object' && 'options' in question && Array.isArray(question.options) ? question.options : [];
-  return options.map((option) => (option !== null && typeof option === 'object' && typeof option.label === 'string' ? option.label : ''));
-};
-
-/** @param {unknown} question */
-const questionTextOf = (question) =>
-  question !== null && typeof question === 'object' && 'question' in question && typeof question.question === 'string' ? question.question : '';
+/**
+ * The poll the owner sees instead of the agent's: Claude Code shows the replaced input, the plugin's question and
+ * nothing else of the agent's input. «ask» is the decision that shows a poll with a replaced input; «allow» with a
+ * replaced input and no answers would end the poll unanswered.
+ * @param {import('../poll.mjs').PollQuestion} question
+ */
+const showPoll = (question) => ({
+  hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', updatedInput: { questions: [question] } },
+});
 
 /**
- * What a call of AskUserQuestion breaks, or null: more than one question, a bare yes-or-no choice, or a question about
- * a presented task the owner has not taken yet (a review finding, whose presentation is in the question, passes). It
- * is told to the agent and the poll goes on: a refused poll shows the owner an error and helps nobody.
- * @param {Record<string, unknown>} hookInput @param {import('../work-order.mjs').WorkState | null} state
- * @param {import('../language.mjs').Terms} terms
+ * A poll kept from the owner: «allow» with an input that has no answers ends it at once as unanswered, and nothing of it
+ * reaches the screen; the agent learns why from the note, the owner gets one line when it keeps happening.
+ * @param {Record<string, unknown>} toolInput @param {string} note @param {string | null} notice
  */
-const questionNote = (hookInput, state, terms) => {
-  const toolInput = hookInput.tool_input;
-  const questions = toolInput !== null && typeof toolInput === 'object' && 'questions' in toolInput && Array.isArray(toolInput.questions) ? toolInput.questions : [];
-  const [question] = questions;
-  const labels = optionLabelsOf(question);
-  const isNotTaken = state !== null && state.stage === 'presented' && fullPresentationOf(questionTextOf(question)) === null;
-  const notes = [
-    questions.length > 1 ? ONE_QUESTION_NOTE : null,
-    labels.length === 2 && labels.every((label) => YES_OR_NO.test(label)) ? YES_NO_NOTE : null,
-    isNotTaken ? notTakenNote(state, terms) : null,
-  ].filter((text) => text !== null);
-  return notes.length === 0 ? null : notes.join(' ');
-};
+const keepPoll = (toolInput, note, notice) => ({
+  hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { questions: questionsOf(toolInput) }, additionalContext: note },
+  ...(notice === null ? {} : { systemMessage: notice }),
+});
+
+/** @param {string[]} problems @param {string | null} rule the order-of-work rule */
+const keptNote = (problems, rule) =>
+  `This poll was NOT shown to the owner and was not answered: ${problems.join('; ')}. Ask it again as a poll in the SDS format${rule === null ? '.' : `:\n${rule.trim()}`}`;
+
+/** @param {string} sdsRoot @param {string} sessionId */
+const keptCountFileOf = (sdsRoot, sessionId) => sessionFileOf(sdsRoot, sessionId, '.kept.json');
 
 /**
- * The order of work, in a project with SDS: notes on polls, and a refusal of code written before "начинай", the one
- * step that cannot be let through.
- * @param {Record<string, unknown>} hookInput @param {import('./shared.mjs').CommandContext} context
- * @returns {{ deny: string } | { note: string } | null}
+ * Counts the polls kept in a row; a shown poll starts the count again. Every KEPT_POLLS_NOTICE_EVERY of them the owner
+ * gets a line in the plugin's language.
+ * @param {string} sdsRoot @param {string | null} sessionId @param {boolean} isKept @param {import('../language.mjs').Terms} terms
+ * @returns {string | null} the line for the owner
  */
-const workOrderCheck = (hookInput, context) => {
-  const sessionId = stringOrNull(hookInput.session_id);
-  const state = sessionId === null ? null : readWorkState(context.locations.sdsRoot, sessionId);
-  if (hookInput.tool_name === ASK_TOOL) {
-    const cwd = context.cwdGiven ? context.cwd : (stringOrNull(hookInput.cwd) ?? context.cwd);
-    const text = findSdsDir({ cwd, locations: context.locations, now: context.now }) === null ? null : questionNote(hookInput, state, readTerms(context.locations.registryPath));
-    return text === null ? null : { note: text };
-  }
-  if (sessionId === null || state === null || !waitsForStart(state)) return null;
-  const isCodeWrite = writesCode({ toolName: hookInput.tool_name, toolInput: hookInput.tool_input, cwd: hookInput.cwd, configRoot: context.locations.configRoot });
-  if (!isCodeWrite) return null;
-  if (startedInPoll(hookInput)) {
-    saveWorkState(context.locations.sdsRoot, sessionId, state, { stage: 'started', task: state.task, tasks: state.tasks }, context.now);
+const countKeptPoll = (sdsRoot, sessionId, isKept, terms) => {
+  if (sessionId === null) return null;
+  const filePath = keptCountFileOf(sdsRoot, sessionId);
+  if (!isKept) {
+    fs.rmSync(filePath, { force: true });
     return null;
   }
-  return { deny: notStartedReason(state, readTerms(context.locations.registryPath)) };
+  const read = readJsonFile(filePath);
+  const saved = read.status === 'ok' && read.data !== null && typeof read.data === 'object' && 'count' in read.data ? read.data.count : 0;
+  const count = (typeof saved === 'number' ? saved : 0) + 1;
+  writeJsonAtomic(filePath, { count });
+  return count % KEPT_POLLS_NOTICE_EVERY === 0 ? terms.keptPollsNotice : null;
 };
 
-/** The owner chose «Начинай» in a poll of this turn. @param {Record<string, unknown>} hookInput */
-const startedInPoll = (hookInput) => {
-  const transcriptPath = stringOrNull(hookInput.transcript_path);
-  return transcriptPath !== null && readPollAnswers(transcriptPath).some((answer) => isStartWord(answer));
+/**
+ * What the plugin does with a poll in a project with SDS: shows it as rebuilt, or keeps it from the owner with the
+ * reason; null outside SDS.
+ * @param {Record<string, unknown>} hookInput @param {import('./shared.mjs').CommandContext} context
+ * @returns {{ check: import('../poll.mjs').PollCheck, state: import('../work-order.mjs').WorkState | null, sessionId: string | null, terms: import('../language.mjs').Terms } | null}
+ */
+const judgePoll = (hookInput, context) => {
+  const cwd = context.cwdGiven ? context.cwd : (stringOrNull(hookInput.cwd) ?? context.cwd);
+  if (findSdsDir({ cwd, locations: context.locations, now: context.now }) === null) return null;
+  const terms = readTerms(context.locations.registryPath);
+  const sessionId = stringOrNull(hookInput.session_id);
+  const state = sessionId === null ? null : readWorkState(context.locations.sdsRoot, sessionId);
+  const check = checkPoll(hookInput.tool_input, terms, state?.task ?? null);
+  const isEarlyStart = check.shown && check.kind === 'start' && !canAskStart(state);
+  if (isEarlyStart && state !== null) return { check: { shown: false, problems: [notStartableProblem(state, terms)] }, state, sessionId, terms };
+  return { check, state, sessionId, terms };
+};
+
+/**
+ * A poll in a project with SDS: shown as the plugin rebuilds it, or kept from the owner with a note to the agent. A
+ * task or start poll on screen is remembered, so that only its own buttons move the work (post-tool-use.mjs); a task
+ * presentation puts its task on the table.
+ * @param {Record<string, unknown>} hookInput @param {import('./shared.mjs').CommandContext} context
+ */
+const pollAnswer = (hookInput, context) => {
+  const judged = judgePoll(hookInput, context);
+  if (judged === null) return null;
+  const { check, state, sessionId, terms } = judged;
+  const { sdsRoot } = context.locations;
+  const toolInput = hookInput.tool_input !== null && typeof hookInput.tool_input === 'object' ? /** @type {Record<string, unknown>} */ (hookInput.tool_input) : {};
+  const notice = countKeptPoll(sdsRoot, sessionId, !check.shown, terms);
+  if (!check.shown) return keepPoll(toolInput, keptNote(check.problems, readWorkOrderRule(context.scriptPath, terms)), notice);
+  if (sessionId === null) return showPoll(check.question);
+  const isPluginPoll = check.kind === 'task' || check.kind === 'start';
+  savePendingPoll(sdsRoot, sessionId, isPluginPoll ? { kind: check.kind, question: check.question.question, task: check.task } : null);
+  if (check.kind === 'task' && check.task !== null) saveWorkState(sdsRoot, sessionId, state, stateAfterPresentation(state, check.task), context.now);
+  return showPoll(check.question);
+};
+
+/**
+ * Code before the owner's «Start», in a project with SDS: refused, the one step that cannot be let through.
+ * @param {Record<string, unknown>} hookInput @param {import('./shared.mjs').CommandContext} context
+ * @returns {string | null} the reason
+ */
+const codeBeforeStart = (hookInput, context) => {
+  const sessionId = stringOrNull(hookInput.session_id);
+  const state = sessionId === null ? null : readWorkState(context.locations.sdsRoot, sessionId);
+  if (state === null || !waitsForStart(state)) return null;
+  const isCodeWrite = writesCode({ toolName: hookInput.tool_name, toolInput: hookInput.tool_input, cwd: hookInput.cwd, configRoot: context.locations.configRoot });
+  if (!isCodeWrite) return null;
+  const cwd = context.cwdGiven ? context.cwd : (stringOrNull(hookInput.cwd) ?? context.cwd);
+  const inSds = findSdsDir({ cwd, locations: context.locations, now: context.now }) !== null;
+  return inSds ? notStartedReason(state, readTerms(context.locations.registryPath)) : null;
 };
 
 /** @param {Record<string, unknown>} hookInput @param {import('../locations.mjs').Locations} locations */
@@ -104,14 +149,29 @@ const renderUseCommands = (scriptPath) => ({
 });
 
 /**
- * The order-of-work check on its own: its failure lets the call through with a notice and never touches the SDS checks.
+ * A poll the plugin could not check is kept from the owner too: he never sees a poll the plugin has not rebuilt.
+ * @param {Record<string, unknown>} hookInput @param {import('./shared.mjs').CommandContext} context
+ */
+const pollAnswerOrKept = (hookInput, context) => {
+  try {
+    const answer = pollAnswer(hookInput, context);
+    return answer === null ? '' : JSON.stringify(answer);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const toolInput = hookInput.tool_input !== null && typeof hookInput.tool_input === 'object' ? /** @type {Record<string, unknown>} */ (hookInput.tool_input) : {};
+    return JSON.stringify(keepPoll(toolInput, `This poll was NOT shown to the owner: the SDS poll check failed (${message}). Tell the owner the plugin's poll check is broken.`, null));
+  }
+};
+
+/**
+ * The order-of-work checks on their own: their failure lets a code write through with a notice and never touches the
+ * SDS checks.
  * @param {Record<string, unknown>} hookInput @param {import('./shared.mjs').CommandContext} context
  */
 const workOrderAnswer = (hookInput, context) => {
   try {
-    const check = workOrderCheck(hookInput, context);
-    if (check === null) return '';
-    return JSON.stringify('deny' in check ? deny(check.deny) : note(check.note));
+    const reason = codeBeforeStart(hookInput, context);
+    return reason === null ? '' : JSON.stringify(deny(reason));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return JSON.stringify({ systemMessage: `The SDS order-of-work check failed and let the call through unchecked: ${message}` });
@@ -122,15 +182,18 @@ const workOrderAnswer = (hookInput, context) => {
  * Hook mode before Write, Edit, MultiEdit, NotebookEdit, Bash, PowerShell and AskUserQuestion:
  * - SDS files are written only through the plugin's write, append and edit commands, which run the SDS write check;
  *   Write and Edit into SDS, and any other shell command that writes into an SDS folder, are refused;
- * - the order of work on a task (work-order.mjs): no code before the owner's "начинай"; a poll with several questions,
- *   a yes-or-no poll or a question about a task not taken yet goes on, with a note to the agent.
- * Its own failure never blocks a call; the owner sees a one-line notice instead.
+ * - every poll is shown as the plugin rebuilds it in the SDS format, or kept from the owner with a note to the agent
+ *   (poll.mjs); a task presentation puts its task on the table, the start poll waits for the estimate;
+ * - the order of work on a task (work-order.mjs): no code before the owner's «Start» button, in a project with SDS.
+ * Its own failure never blocks a call, and the owner sees a one-line notice instead; a poll it could not check is
+ * kept from the owner.
  * @param {import('./shared.mjs').CommandContext} context
  * @returns {import('./shared.mjs').CommandResult}
  */
 export const runPreToolUse = (context) => {
+  const hookInput = parseHookInput(context.stdinText);
+  if (hookInput.tool_name === ASK_TOOL) return succeed(pollAnswerOrKept(hookInput, context));
   try {
-    const hookInput = parseHookInput(context.stdinText);
     if (writesSdsFile(hookInput, context.locations)) return succeed(JSON.stringify(renderUseCommands(context.scriptPath)));
     const shellRefusal = checkShellWrite({
       toolName: hookInput.tool_name,

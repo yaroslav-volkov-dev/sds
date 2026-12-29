@@ -10,7 +10,7 @@ allowed-tools:
 
 Speak the owner's language and keep it short.
 
-1. **Role given with the command:** `$ARGUMENTS`. If empty, ask one question with AskUserQuestion: "What is this repository in the project?", suggesting two or three roles from the repository name and its code (for example "mobile app", "backend", "web cabinet"); the owner may type another.
+1. **Role given with the command:** `$ARGUMENTS`. If empty, ask one question with AskUserQuestion: "What is this repository in the project?", suggesting two or three roles from the repository name and its code (for example "mobile app", "backend", "web cabinet"); the owner may type another. In a project with SDS the plugin shows only polls in the SDS format: write the question text as a question of sds:task-presentation ("A question": the three sections, the question as the last line).
 
 2. **Run:**
 

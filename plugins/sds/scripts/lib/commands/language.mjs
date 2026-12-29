@@ -8,7 +8,7 @@ const USAGE = `language [${LANGUAGES.join('|')}]`;
 /** @param {'en' | 'uk' | 'ru'} language */
 const describeTerms = (language) => {
   const terms = TERMS[language];
-  return `«${terms.take}» / «${terms.takeQuestion}», «${terms.start}» / «${terms.startQuestion}», ${terms.problem} / ${terms.consequences} (${terms.gives}) / ${terms.how}`;
+  return `«${terms.takeQuestion}» ${terms.takeOption} / ${terms.skipOption}, «${terms.startQuestion}» ${terms.startOption} / ${terms.stopOption}, «${terms.findingQuestion}» … / ${terms.leaveOption}, ${terms.problem} / ${terms.consequences} (${terms.gives}) / ${terms.how}`;
 };
 
 /**

@@ -23,7 +23,7 @@ import {
 
 /**
  * Whether a tool call writes project code: a file inside a git work tree and outside the Claude config folder. Used
- * to hold code back until the owner's "начинай". The shell is read the way the SDS shell check reads it: redirects,
+ * to hold code back until the owner presses «Start» in the start poll. The shell is read the way the SDS shell check reads it: redirects,
  * tee, copies and moves, sed -i, the commands that create, change or remove the files they name, patch and git apply.
  * A script run by an interpreter (node, python) is not followed: what it writes cannot be known without running it.
  */

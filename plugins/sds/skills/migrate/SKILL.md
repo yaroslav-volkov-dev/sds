@@ -24,7 +24,7 @@ The owner ran `/sds:migrate`. Speak the owner's language and keep it short.
 
 3. **Pick the key:** the one given with the command (`$ARGUMENTS`), else a key this project is already known by, else the repository name in lowercase kebab-case. An existing key works only if its SDS folder is empty or absent; otherwise the script refuses, so propose another.
 
-4. **Confirm with one AskUserQuestion:** what moves (the folder and its file count), where to (`~/.claude/sds/<key>/`), and that the folder leaves the repository only after every file is verified. Options: the proposed key first, then "Cancel"; the owner may type another key into "Other".
+4. **Confirm with one AskUserQuestion:** what moves (the folder and its file count), where to (`~/.claude/sds/<key>/`), and that the folder leaves the repository only after every file is verified. Options: the proposed key first, then "Cancel"; the owner may type another key into "Other". In a project with SDS the plugin shows only polls in the SDS format: write the question text as a question of sds:task-presentation ("A question": the three sections, the question as the last line).
 
 5. **Move.** Run:
 

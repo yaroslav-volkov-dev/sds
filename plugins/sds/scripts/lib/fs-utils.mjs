@@ -21,7 +21,7 @@ export const readJsonFile = (filePath) => {
 };
 
 /** @param {number} milliseconds */
-const pauseSync = (milliseconds) => {
+export const pauseSync = (milliseconds) => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 };
 

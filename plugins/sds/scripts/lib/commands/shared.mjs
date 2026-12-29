@@ -51,6 +51,9 @@ export const parseHookInput = (stdinText) => {
   }
 };
 
+/** A non-empty string field of a hook's input, or null. @param {unknown} value */
+export const stringOrNull = (value) => (typeof value === 'string' && value !== '' ? value : null);
+
 /** @param {string} text @returns {CommandResult} */
 export const succeed =(text) => ({ exitCode: 0, stdout: text === '' || text.endsWith('\n') ? text : `${text}\n`, stderr: '' });
 
@@ -113,8 +116,9 @@ export const readConstitution = (scriptPath) => readRulesFile(scriptPath, 'const
 export const readOwnerTextRule = (scriptPath) => readRulesFile(scriptPath, 'owner-text.md');
 
 /**
- * The order of work on a task, the presentation format and polls: given with every message, like the rule above. A
- * template: its `{{take}}`, `{{start}}` and other terms are filled in the plugin's language.
+ * The order of work on a task, the presentation format and polls: given with every message, like the rule above, and
+ * with every poll the plugin keeps from the owner. A template: its `{{takeOption}}`, `{{startQuestion}}` and other
+ * terms are filled in the plugin's language.
  * @param {string} scriptPath @param {import('../language.mjs').Terms} terms
  */
 export const readWorkOrderRule = (scriptPath, terms) => {

@@ -1,44 +1,71 @@
 /**
- * The owner's presentation format (sds:task-presentation), read from an answer of the agent: a title «N/M — name» and
- * three sections (The problem / Consequences or What it gives / How to do it, in any of the plugin's languages), each one paragraph of one or two sentences, one
- * sentence per option. An answer that offers two or more ways without it, a presentation that breaks it, and a
- * question with options left in text instead of a poll are sent back by the Stop hook. Every check here is built to
- * miss rather than to send back a good answer: a plain explanation or report must pass.
+ * The owner's presentation format (sds:task-presentation), the parts the polls and the display share: a title
+ * «N/M — name», three sections (The problem / Consequences or What it gives / How to do it, in any of the plugin's
+ * languages), each one paragraph of one or two sentences, one sentence per option. A presentation is shown only in a
+ * poll (poll.mjs); a text answer that holds one is hidden from the owner (hidden-text.mjs). An answer that offers two
+ * or more ways in text gets a note for the agent's next answer.
  */
 
+import { TERMS } from './language.mjs';
+
 const CODE_BLOCK = /```[\s\S]*?```/gu;
-const TITLE = /^\s*(?:#{1,6}\s+)?(?:\*\*|__)?\s*(?:\p{L}+\s+)?(?<number>\d{1,3})\s*\/\s*\d{1,3}\s*[—–\-:·]\s*(?<name>.+?)\s*(?:\*\*|__)?\s*$/u;
+const TITLE = /^(?:\p{L}+\s+)?(?<number>\d{1,3})\s*\/\s*(?<total>\d{1,3})\s*[—–\-:·]\s*(?<name>\S.*?)\s*$/u;
+const MARKDOWN_HEADING = /^\s*#{1,6}\s+/u;
+const LIST_MARK = /^\s*(?:[-*•]|\d{1,2}[.)])\s+/u;
+/** Splits a line into text and code spans: the code spans are the odd pieces, kept as they are. */
+const CODE_SPAN = /`([^`\n]*)`/u;
+const STRONG = /(\*\*|__)(?=\S)(.+?)(?<=\S)\1/gu;
+const EMPHASIS_STAR = /(?<![\p{L}\p{N}*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\p{L}\p{N}*])/gu;
+const EMPHASIS_UNDERSCORE = /(?<![\p{L}\p{N}_])_(?=\S)([^_\n]+?)(?<=\S)_(?![\p{L}\p{N}_])/gu;
+const STRIKE = /~~(?=\S)(.+?)(?<=\S)~~/gu;
+const MARKDOWN_LINK = /\[([^\]\n]+)\]\([^)\s]+\)/gu;
+const STRAY_STRONG = /\*\*/gu;
+
+const LANGUAGE_TERMS = Object.values(TERMS);
+
+/** A name as a pattern: any spaces between its words, «ё» or «е». @param {string} name */
+const namePattern = (name) =>
+  name
+    .toLowerCase()
+    .replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+    .replace(/\s+/gu, '\\s+')
+    .replace(/[её]/gu, '[её]');
+
+/** @param {string[]} names */
+const namesPattern = (names) => [...new Set(names.map(namePattern))].join('|');
 
 /** @typedef {'problem' | 'effect' | 'how'} SectionKey */
-/** @type {Record<SectionKey, string>} */
+/** The names of every section in every language, with the short English forms. @type {Record<SectionKey, string>} */
 const SECTION_NAMES = {
-  problem: 'проблема|the\\s+problem|problem',
-  effect: 'последствия|что\\s+да[её]т|наслідки|що\\s+дає|consequences|what\\s+it\\s+gives',
-  how: 'как\\s+сделать|як\\s+зробити|how\\s+to\\s+do\\s+it|how\\s+to\\s+do',
+  problem: namesPattern([...LANGUAGE_TERMS.map((terms) => terms.problem), 'problem']),
+  effect: namesPattern(LANGUAGE_TERMS.flatMap((terms) => [terms.consequences, terms.gives])),
+  how: namesPattern([...LANGUAGE_TERMS.map((terms) => terms.how), 'how to do']),
 };
-const SECTION_KEYS = /** @type {SectionKey[]} */ (Object.keys(SECTION_NAMES));
+const GIVES_NAME = new RegExp(`^(?:${namesPattern(LANGUAGE_TERMS.map((terms) => terms.gives))})$`, 'iu');
+export const SECTION_KEYS = /** @type {SectionKey[]} */ (Object.keys(SECTION_NAMES));
 const ALL_SECTION_NAMES = Object.values(SECTION_NAMES).join('|');
-/** A section heading: a Markdown heading, a bold name with the text after it, or the name alone on its line. */
-const SECTION_HEADING = new RegExp(
-  `^\\s*(?:#{1,6}\\s+(?<h>${ALL_SECTION_NAMES})\\s*:?\\s*$|(?<b>\\*\\*|__)\\s*(?<bold>${ALL_SECTION_NAMES})\\s*[.:]?\\s*\\k<b>(?:\\s*\\([^)]*\\))?\\s*[.:]?\\s*(?<rest>.*)$|(?<plain>${ALL_SECTION_NAMES})\\s*(?::\\s*(?<plainRest>.*))?$)`,
-  'iu',
-);
+/** @type {Record<SectionKey, RegExp>} */
+const SECTION_NAME_OF = {
+  problem: new RegExp(`^(?:${SECTION_NAMES.problem})$`, 'iu'),
+  effect: new RegExp(`^(?:${SECTION_NAMES.effect})$`, 'iu'),
+  how: new RegExp(`^(?:${SECTION_NAMES.how})$`, 'iu'),
+};
+/** A heading on a line of plain text: the name alone, or the name and «:» or «.» with the text after it. */
+const PLAIN_HEADING = new RegExp(`^(?<name>${ALL_SECTION_NAMES})\\s*(?:\\([^)]*\\))?\\s*(?:[.:]\\s*(?<rest>.*))?$`, 'iu');
+/** A bold section name with its text after it on the line: «**Как сделать** проверка». */
+const BOLD_HEADING_WITH_TEXT = new RegExp(`^\\s*(\\*\\*|__)\\s*(${ALL_SECTION_NAMES})\\s*[.:]?\\s*\\1\\s*(?=\\S)`, 'iu');
+/** The line of a review finding about its task: «Task: …» in any language. */
+const TASK_LINE = new RegExp(`^(?:${namesPattern(LANGUAGE_TERMS.map((terms) => terms.task))})\\s*:\\s*(?<text>\\S.*)$`, 'iu');
 
 const LIST_ITEM = /^\s*(?:[-*•]|\d{1,2}[.)]|[АБВГабвгA-Da-d][.)])\s+\S/u;
-const LABELED_OPTION = /^\s*(?:[-*•]\s*)?(?:\*\*|__)?\s*(?:(?:вариант|варіант|option)\s*[^\s:.)]{1,3}|[АБВГабвгA-Da-d][.)]|\d{1,2}\))/iu;
+const RECOMMENDS = /(?<!\p{L})(?:рекоменду\p{L}*|советую|раджу|предлагаю|пропоную|recommend\p{L}*|я\s+бы\s+(?:взял|выбрал|сделал)|I'd\s+go)/iu;
 /** A label that opens an option ("Вариант А:", "Второй способ —"), not one named in passing ("вариант 1 из прошлого"). */
 const OPTION_LABEL =
   /(?<!\p{L})(?:(?:вариант|варіант|option|approach|подход|підхід|способ|спосіб)\s*(?:№\s*)?(?<label>[АБВГДабвгдABCDabcd]|\d{1,2})(?![\p{L}\p{N}])(?=\s*\**\s*[:—–).])|(?<ordinal>перв|втор|трет|перш|друг|first|second|third)\p{L}*\s+(?:вариант|варіант|способ|спосіб|путь|шлях|подход|підхід|option|way|approach)\s*\**\s*[:—–])/giu;
-const RECOMMENDS = /(?<!\p{L})(?:рекоменду\p{L}*|советую|раджу|предлагаю|пропоную|recommend\p{L}*|я\s+бы\s+(?:взял|выбрал|сделал)|I'd\s+go)/iu;
 /** A sentence that names an alternative only to set it aside: «Альтернатива — dayjs, но незачем». */
 const SETS_ASIDE = /(?<!\p{L})(?:но|однако|незачем|не\s+нужн\p{L}*|не\s+подход\p{L}*|не\s+да[её]т|хуже|але|не\s+потрібн\p{L}*|but|lacks|no\s+need|worse)(?!\p{L})|(?<!\p{L})(?:если|якщо|if)\s+[^.!?]*(?:не\s+помож\p{L}*|не\s+допомож\p{L}*|не\s+сработа\p{L}*|doesn't\s+(?:help|work)|does\s+not\s+(?:help|work))/iu;
 const COUNTED_WAYS = /(?<!\p{L})(?:два|две|двумя|три|тремя|дві|двома|two|three)\s+(?:пут\p{L}*|способ\p{L}*|вариант\p{L}*|подход\p{L}*|шлях\p{L}*|спос\p{L}*|варіант\p{L}*|options|ways|approaches)(?!\p{L})/iu;
 const ALTERNATIVE = /(?<!\p{L})(?:(?<!(?:без|нет|немає|no)\s+)(?:альтернатив\p{L}*|alternative\p{L}*)(?!\s+(?:нет|немає|не\s|is\s+not))|другой\s+(?:вариант|способ|путь)|інший\s+(?:варіант|спосіб|шлях)|ещ[её]\s+(?:один\s+)?вариант|ще\s+(?:один\s+)?варіант|another\s+(?:option|way))(?!\p{L})/iu;
-const WHICH_QUESTION = /(?<!\p{L})(?:как(?:ой|ую|ие|им|ое)|котор(?:ый|ую|ое|ые)|як(?:ий|у|е|і|им)|котр(?:ий|у|е|і)|which|что\s+выбира\p{L}*|как\s+лучше|что\s+лучше|що\s+обира\p{L}*|як\s+краще|що\s+краще)(?!\p{L})[^?\n]*\?/iu;
-const OR_QUESTION = /(?<!\p{L})(?:или|чи|or)(?!\p{L})[^?\n]*\?/iu;
-/** A short question closing the options, like «Берём?»: outside the presentation. */
-const CLOSING_QUESTION = /^\s*\S+(?:\s+\S+){0,3}\?\s*$/u;
-const WHICH_OPTION = /(?<!\p{L})(?:как(?:ой|ую)|котор(?:ый|ую)|як(?:ий|у)|котр(?:ий|у)|which)\s+(?:из\s+|з\s+)?(?:вариант|варіант|option|подход|підхід|способ|спосіб)/iu;
 
 const ESTIMATE_IN_TEXT = /(?<![\p{L}\p{N}])(?:size|размер|розмір|risk|риск|ризик|оценк\p{L}*|оцінк\p{L}*|estimate)\s*[:—–]/iu;
 /** A file or a line of code; a product name like Next.js or Node.js is not a file. */
@@ -49,14 +76,38 @@ const SENTENCE_BREAK = /(?<=[.!?…])\s+(?=[\p{Lu}\p{N}«"'(`*])/u;
 const HAS_LETTER = /\p{L}/u;
 
 const MAX_SENTENCES = { problem: 2, effect: 2, how: 3 };
-const TAIL_LINES = 10;
-const MIN_OPTIONS = 2;
+/** Two ways named in text make a choice. */
+const MIN_WAYS = 2;
 
-/** @param {string} text */
-const withoutCode = (text) => text.replace(CODE_BLOCK, '');
+/** @type {Record<SectionKey, (label: string) => string>} */
+const TOO_LONG = {
+  problem: (label) => `«${label}» has more than two sentences`,
+  effect: (label) => `«${label}» has more than two sentences`,
+  how: (label) => `«${label}» is longer than one sentence per option`,
+};
 
 /** @param {string} line */
 const isBlank = (line) => line.trim() === '';
+
+/** Text outside code spans without emphasis, strikes and link addresses. @param {string} text */
+const withoutEmphasis = (text) =>
+  text
+    .replace(MARKDOWN_LINK, '$1')
+    .replace(STRONG, '$2')
+    .replace(STRIKE, '$1')
+    .replace(EMPHASIS_STAR, '$1')
+    .replace(EMPHASIS_UNDERSCORE, '$1')
+    .replace(STRAY_STRONG, '');
+
+/** A line without Markdown: no heading marks, bold, italics, strikes, link addresses or code quotes; code keeps its text. @param {string} line */
+export const plainLine = (line) =>
+  line
+    .replace(MARKDOWN_HEADING, '')
+    .replace(BOLD_HEADING_WITH_TEXT, '$2: ')
+    .split(CODE_SPAN)
+    .map((piece, index) => (index % 2 === 0 ? withoutEmphasis(piece) : piece))
+    .join('')
+    .trim();
 
 /** @param {string} text */
 export const countSentences = (text) =>
@@ -66,104 +117,61 @@ export const countSentences = (text) =>
     .split(SENTENCE_BREAK)
     .filter((piece) => HAS_LETTER.test(piece)).length;
 
-/** @param {string} line @returns {SectionKey | null} */
-const sectionOf = (line) => {
-  const groups = SECTION_HEADING.exec(line)?.groups;
-  if (groups === undefined) return null;
-  const name = groups.h ?? groups.bold ?? groups.plain ?? '';
-  return SECTION_KEYS.find((key) => new RegExp(`^(?:${SECTION_NAMES[key]})$`, 'iu').test(name.trim())) ?? null;
-};
-
-/** @param {string} line */
-const restOfHeading = (line) => {
-  const groups = SECTION_HEADING.exec(line)?.groups;
-  return groups?.rest ?? groups?.plainRest ?? '';
-};
-
-/** @param {string[]} lines */
-const paragraphsOf = (lines) =>
-  lines
-    .reduce((acc, line) => (isBlank(line) ? [...acc, []] : [...acc.slice(0, -1), [...(acc.at(-1) ?? []), line]]), /** @type {string[][]} */ ([[]]))
-    .filter((paragraph) => paragraph.length > 0);
-
-/**
- * @typedef {{ task: string, number: number, sections: Partial<Record<SectionKey, string[]>> }} Presentation
- */
-
-/**
- * Every presentation in the text: a title line and the sections after it, each section's lines up to the next heading.
- * @param {string} text @returns {Presentation[]}
- */
-export const readPresentations = (text) =>
-  withoutCode(text)
-    .split(/\r?\n/u)
-    .reduce(
-      (acc, line) => {
-        const title = TITLE.exec(line)?.groups;
-        if (title?.name !== undefined) {
-          const presentation = { task: title.name.replace(/[*_]/gu, '').trim(), number: Number(title.number), sections: {} };
-          return { list: [...acc.list, presentation], current: null };
-        }
-        const presentation = acc.list.at(-1);
-        if (presentation === undefined) return acc;
-        const key = sectionOf(line);
-        if (key !== null) {
-          const rest = restOfHeading(line);
-          presentation.sections[key] = rest.trim() === '' ? [] : [rest];
-          return { ...acc, current: key };
-        }
-        if (acc.current !== null) presentation.sections[acc.current]?.push(line);
-        return acc;
-      },
-      /** @type {{ list: Presentation[], current: SectionKey | null }} */ ({ list: [], current: null }),
-    ).list;
-
-/** @param {Presentation} presentation */
-const isFull = (presentation) => SECTION_KEYS.every((key) => presentation.sections[key] !== undefined);
-
-/** A full presentation in the text, or null. @param {string} text */
-export const fullPresentationOf = (text) => readPresentations(text).filter(isFull).at(-1) ?? null;
-
-/** Every task fully presented in the text, in order: «1/3», «2/3», «3/3» of one answer. @param {string} text */
-export const presentedTasksOf = (text) => readPresentations(text).filter(isFull).map(({ task, number }) => ({ number, name: task }));
-
-/**
- * The lines of a section. "Как сделать" ends with its first paragraph: what follows a blank line (the question «Берём?»)
- * is outside the presentation, unless it is a list, which belongs to the options.
- * @param {Presentation} presentation @param {SectionKey} key
- */
-const sectionText = (presentation, key) => {
-  const lines = presentation.sections[key] ?? [];
-  if (key !== 'how') return lines;
-  const paragraphs = paragraphsOf(lines);
-  const [paragraph = [], second = []] = paragraphs;
-  const first = paragraph.length > 1 && CLOSING_QUESTION.test(paragraph.at(-1) ?? '') ? paragraph.slice(0, -1) : paragraph;
-  return LIST_ITEM.test(second[0] ?? '') ? [...first, '', ...second] : first;
+/** The title «N/M — name» of a plain line, or null. @param {string} line */
+export const titleOf = (line) => {
+  const groups = TITLE.exec(line)?.groups;
+  return groups?.name === undefined ? null : { number: Number(groups.number), total: Number(groups.total), name: groups.name };
 };
 
 /**
- * What breaks the format in one presentation, one short phrase each, with the section names of the plugin's language.
- * @param {Presentation} presentation @param {import('./language.mjs').Terms} terms @returns {string[]}
+ * The section a plain line opens, with the text after the heading on the same line, or null.
+ * @param {string} line @returns {{ key: SectionKey, isGives: boolean, rest: string } | null}
  */
-export const formatProblemsOf = (presentation, terms) =>
-  SECTION_KEYS.flatMap((key) => {
-    const lines = sectionText(presentation, key);
-    const label = { problem: terms.problem, effect: terms.consequences, how: terms.how }[key];
-    const text = lines.filter((line) => !isBlank(line)).join(' ');
-    const problems = [
-      paragraphsOf(lines).length > 1 ? `«${label}» has more than one paragraph` : null,
-      lines.some((line) => LIST_ITEM.test(line)) ? `«${label}» has a list` : null,
-      countSentences(text) > MAX_SENTENCES[key]
-        ? key === 'how'
-          ? `«${label}» is longer than one sentence per option`
-          : `«${label}» has more than two sentences`
-        : null,
-      text.includes('?') ? `«${label}» has a question` : null,
-      ESTIMATE_IN_TEXT.test(text) ? `«${label}» has an estimate` : null,
-      FILE_OR_LINE.test(text) ? `«${label}» names files or lines` : null,
-    ];
-    return problems.filter((problem) => problem !== null);
-  });
+export const sectionHeadingOf = (line) => {
+  const groups = PLAIN_HEADING.exec(line)?.groups;
+  if (groups?.name === undefined) return null;
+  const name = groups.name.trim();
+  const key = SECTION_KEYS.find((sectionKey) => SECTION_NAME_OF[sectionKey].test(name));
+  return key === undefined ? null : { key, isGives: GIVES_NAME.test(name), rest: (groups.rest ?? '').trim() };
+};
+
+/** The text of a review finding's «Task: …» line, or null. @param {string} line */
+export const taskLineOf = (line) => TASK_LINE.exec(line)?.groups?.text ?? null;
+
+/** @typedef {{ kind: 'title' } | { kind: 'task' } | { kind: 'section', key: SectionKey }} PresentationMark */
+
+/**
+ * What part of a presentation a line of Markdown text is: its title, a finding's task line or a section heading, the
+ * same grammar a poll is read by; null for any other line.
+ * @param {string} line @returns {PresentationMark | null}
+ */
+export const presentationMarkOf = (line) => {
+  const plain = plainLine(line).replace(LIST_MARK, '');
+  if (titleOf(plain) !== null) return { kind: 'title' };
+  if (taskLineOf(plain) !== null) return { kind: 'task' };
+  const heading = sectionHeadingOf(plain);
+  return heading === null ? null : { kind: 'section', key: heading.key };
+};
+
+/**
+ * What breaks the format in one section, one short phrase each.
+ * @param {SectionKey} key @param {string[]} lines the section's lines, blank lines included @param {string} label
+ * @returns {string[]}
+ */
+export const sectionProblemsOf = (key, lines, label) => {
+  const paragraphs = lines.reduce((acc, line) => (isBlank(line) ? [...acc, []] : [...acc.slice(0, -1), [...(acc.at(-1) ?? []), line]]), /** @type {string[][]} */ ([[]]));
+  const text = lines.filter((line) => !isBlank(line)).join(' ');
+  const problems = [
+    text === '' ? `«${label}» is empty` : null,
+    paragraphs.filter((paragraph) => paragraph.length > 0).length > 1 ? `«${label}» has more than one paragraph` : null,
+    lines.some((line) => LIST_ITEM.test(line)) ? `«${label}» has a list` : null,
+    countSentences(text) > MAX_SENTENCES[key] ? TOO_LONG[key](label) : null,
+    text.includes('?') ? `«${label}» has a question` : null,
+    ESTIMATE_IN_TEXT.test(text) ? `«${label}» has an estimate` : null,
+    FILE_OR_LINE.test(text) ? `«${label}» names files or lines` : null,
+  ];
+  return problems.filter((problem) => problem !== null);
+};
 
 /** Paragraphs and list items: a recommendation in one finding and an alternative in another are not one choice. @param {string} text */
 const chunksOf = (text) =>
@@ -181,57 +189,17 @@ const offersAlternative = (chunk) => chunk.replace(ABBREVIATION, '').split(SENTE
  * @param {string} text
  */
 export const offersOptions = (text) => {
-  const plain = withoutCode(text);
+  const plain = text.replace(CODE_BLOCK, '');
   const labels = new Set([...plain.matchAll(OPTION_LABEL)].map((match) => (match.groups?.label ?? match.groups?.ordinal ?? '').toLowerCase()));
-  return labels.size >= MIN_OPTIONS || chunksOf(plain).some((chunk) => RECOMMENDS.test(chunk) && (offersAlternative(chunk) || COUNTED_WAYS.test(chunk)));
+  return labels.size >= MIN_WAYS || chunksOf(plain).some((chunk) => RECOMMENDS.test(chunk) && (offersAlternative(chunk) || COUNTED_WAYS.test(chunk)));
 };
 
 /**
- * Whether the text ends with a question whose options are written out in it, which should have been a poll: a
- * choice question ("какой", "или") followed by a list of two or more items, "какой" after such a list, two labelled
- * options ("Вариант А", "Б)") next to any question, or "какой вариант". A yes-or-no question after a list
- * ("Исправить?") and "A или B?" after a report pass.
- * @param {string} text
+ * What the answer broke, as a note the agent gets before its next answer; null when nothing. The answer itself is
+ * never sent back for it: the owner has already seen it.
+ * @param {string} answer @returns {string | null}
  */
-export const endsWithTextPoll = (text) => {
-  const lines = withoutCode(text)
-    .split(/\r?\n/u)
-    .filter((line) => !isBlank(line))
-    .slice(-TAIL_LINES);
-  const questionIndex = lines.findLastIndex((line) => line.includes('?'));
-  if (questionIndex === -1) return false;
-  const after = lines.slice(questionIndex + 1);
-  if (!after.every((line) => LIST_ITEM.test(line) || LABELED_OPTION.test(line))) return false;
-  const question = lines[questionIndex] ?? '';
-  if (WHICH_OPTION.test(question)) return true;
-  const before = lines.slice(0, questionIndex).reverse();
-  const firstProse = before.findIndex((line) => !LIST_ITEM.test(line) && !LABELED_OPTION.test(line));
-  const listBefore = firstProse === -1 ? before : before.slice(0, firstProse);
-  const labelled = [...after, ...listBefore].filter((line) => LABELED_OPTION.test(line)).length;
-  const isChoice = WHICH_QUESTION.test(question) || OR_QUESTION.test(question);
-  return (after.length >= MIN_OPTIONS && isChoice) || (listBefore.length >= MIN_OPTIONS && WHICH_QUESTION.test(question)) || labelled >= MIN_OPTIONS;
-};
-
-/** The format, in the words of the plugin's language. @param {import('./language.mjs').Terms} terms */
-const formatOf = (terms) =>
-  `the format of sds:task-presentation: a title «N/M — name», then the sections ${terms.problem} / ${terms.consequences} (${terms.gives} for a feature) / ${terms.how}, each one paragraph of one or two sentences; in «${terms.how}» one sentence per option, the recommended one first; no lists, questions, estimate, files or lines inside`;
-
-/**
- * What the answer broke, as a note the agent gets before its next answer; null when it keeps to the format. The answer
- * itself is never sent back: the owner has already seen it.
- * @param {string} answer @param {import('./language.mjs').Terms} terms @returns {string | null}
- */
-export const answerProblemNote = (answer, terms) => {
-  const presentations = readPresentations(answer).filter(isFull);
-  const formatProblems = presentations.flatMap((presentation) => formatProblemsOf(presentation, terms));
-  const notes = [
-    presentations.length === 0 && offersOptions(answer)
-      ? `offered two or more ways to solve something without the full presentation; such an answer uses ${formatOf(terms)}, and one obvious way is said in one or two lines`
-      : null,
-    formatProblems.length > 0 ? `broke the presentation format (${[...new Set(formatProblems)].join('; ')}); keep to ${formatOf(terms)}` : null,
-    endsWithTextPoll(answer)
-      ? `ended with a question whose options were written in the text; such a question is a poll (AskUserQuestion, one question per call), a yes-or-no question stays in plain text, and right after a presentation the only question is «${terms.takeQuestion}»`
-      : null,
-  ].filter((note) => note !== null);
-  return notes.length === 0 ? null : `Your previous answer ${notes.join('; it also ')}. Keep to this from this answer on; do not rewrite the old answer.`;
-};
+export const answerProblemNote = (answer) =>
+  offersOptions(answer)
+    ? 'Your previous answer offered two or more ways to solve something in text. A choice for the owner is a poll in the SDS format (the order of work rule); one obvious way is said in one or two lines. Keep to this from this answer on; do not rewrite the old answer.'
+    : null;

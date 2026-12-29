@@ -2,6 +2,13 @@
 
 Every release raises `version` in `plugins/sds/.claude-plugin/plugin.json` and gets a section here, newest first, and a git tag `v<version>`. Claude Code updates an installed plugin only when that version changes. Versions follow [semantic versioning](https://semver.org): a new feature raises the minor number, a fix the patch number.
 
+## 0.5.0 — 2026-12-29
+
+- Every question to the owner is a poll the plugin rebuilds in the SDS format before he sees it: plain text, headings on their own lines, the plugin's own buttons. A poll it cannot read is ended unshown, and Claude gets the reason.
+- Kinds of polls: a task presentation (buttons «Take it» / «Skip it»), a review finding (a «Task:» line under the title; «Leave as is» always the last option), any other question (the three sections), and the start (buttons «Start» / «Don't start»).
+- Claude's text never asks: a paragraph with a question mark, and a presentation in text, are hidden from the screen by a `MessageDisplay` hook, and the turn is sent back to Claude to ask it as a poll (at most three times a turn, then one line to the owner).
+- The order of work moves only on the buttons of the poll the plugin itself showed, read by a `PostToolUse` hook; «Skip it» brings back the work the presentation put aside, the start poll comes only after the estimate, and Small · Safe needs none. The words «take it», «start», «yes» and the others are no longer read from the owner's messages; several tasks are presented one poll after another.
+
 ## 0.4.0 — 2026-12-24
 
 - The plugin's language: `en` by default, `uk` or `ru`, one per machine (`/sds:language`, asked by `/sds:init`); the order-of-work rule, the presentation section names and every hook hint use its words.

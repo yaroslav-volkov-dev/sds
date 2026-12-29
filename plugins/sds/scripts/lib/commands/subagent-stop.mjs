@@ -6,10 +6,7 @@ import {
   SUBAGENT_LIST_REASON,
 } from '../agent-edits.mjs';
 import { findSdsDir } from './find-sds-dir.mjs';
-import { parseHookInput, succeed } from './shared.mjs';
-
-/** @param {unknown} value */
-const stringOrNull = (value) => (typeof value === 'string' && value !== '' ? value : null);
+import { parseHookInput, stringOrNull, succeed } from './shared.mjs';
 
 /**
  * Hook mode when a subagent stops, in a project with SDS: an agent that edited code files must list its behaviour

@@ -16,8 +16,8 @@ const MAX_ANSWER_CHARS = 900;
 export const SCOPE_RULE = [
   'Analysing, presenting or estimating a task (sds:rules): before any estimate, check its whole scope yourself: every item of the card and the design (screens, states, texts); where each piece of data comes from and what is missing (API, backend, admin); what must change with it (other repositories and copies of screens, translations, docs, tests the project writes, migrations, settings); what is needed from others (product answers, backend work, access); what you could not check.',
   "Record it in the task's task.md in SDS (what it covers and what not) and its open questions in open-questions.md, with the plugin's commands. A part found later that the estimate missed is the failure to avoid.",
-  `The chat gets only the conclusion, within ${MAX_ANSWER_CHARS} characters unless the owner asks for details: the estimate, one or two sentences on what the work is made of, anything beyond the obvious code change in one line, and what needs the owner's decision. No list of what you checked: it is in SDS.`,
-  'Write task.md before you give the estimate: the answer the owner sees is final and is never sent back for a rewrite.',
+  `The chat gets only the conclusion, within ${MAX_ANSWER_CHARS} characters unless the owner asks for details: the estimate, one or two sentences on what the work is made of, anything beyond the obvious code change in one line; what needs the owner's decision is asked afterwards, one poll each. No list of what you checked: it is in SDS.`,
+  'Write task.md before you give the estimate: the answer the owner sees is final: it is not sent back for its scope.',
 ].join(' ');
 
 /** @param {string} prompt */

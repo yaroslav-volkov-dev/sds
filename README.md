@@ -11,9 +11,10 @@ The plugin:
 - sets how a task is done by two estimates: its size (Small, Medium, Large, Extra Large) decides how the work is organised, and the stricter of size and risk (Safe, Sensitive, Critical) decides how deep the self-check goes, from a read of the change to checker agents after every phase; plainly wrong findings are fixed without the owner, and a deep multi-agent review runs only on the owner's word;
 - writes SDS files through its own `write`, `append` and `edit` commands, run from the Bash tool with the text in a heredoc, so a change to the records is one folded shell line in the chat instead of a full diff; Write and Edit into an SDS folder are refused with these commands as the hint;
 - checks every write into an SDS folder and refuses the ones that break the rules: a task with no feature map or off the map, a list of independent fixes filed as one task or as a cross-cutting task, a plan or a split across branches inside `task.md`, a task without its size and risk, a roadmap of a task that is not Extra Large (only problems a write brings in count, so older files stay editable); and it refuses Bash and PowerShell commands that write into an SDS folder, since their writes cannot be checked;
-- when the owner asks to analyse or estimate a task, makes Claude check its whole scope and record it in the task's `task.md`, and sends the answer back once when it gives hours without that record or is too long to read: the chat gets the conclusion, SDS gets the details;
+- when the owner asks to analyse or estimate a task, makes Claude check its whole scope and record it in the task's `task.md`, and writes an answer that gives hours without that record, or is too long to read, to `scope-log.jsonl` for review: the chat gets the conclusion, SDS gets the details;
 - when an agent that changed code stops, asks it to list its behaviour changes (once, if its report has none), and remembers the edited files; while such edits are not yet checked, reminds Claude with every message of the owner to read the diffs against the old version and record a `Behaviour check:` line in the task's logbook (never by sending an answer back);
-- keeps the order of work on a task: presentation → the owner's «take it» → Claude's questions → the estimate → the owner's «start» → code (the words of the plugin's language, see "Language"). The plugin reads «take it» (or the task the owner names among several presented: «let's start with the first», «take Binance») and «start» from the owner's messages and the presentations and the estimate from Claude's answers, and keeps the stage per session in `~/.claude/sds/.work-order/`, which only its hooks write. Only code written between a presentation or an estimate and «start» (file tools, and shell redirects, copies, `sed -i` and the like into the repository) is refused. Nothing else shows the owner a refusal: a poll with several questions, a yes-or-no poll or a question about a task not taken yet goes on with a note to Claude, and an answer that offers two or more ways without the full presentation format, breaks that format, or ends with a question whose options are written in text is not sent back; Claude gets the note with the owner's next message. The order, the format, the poll rules and where the work stands are given with every message;
+- shows every question to the owner as a poll in the SDS format, and nothing else: in a project with SDS, the hook before each poll rebuilds it in plain text (headings on their own lines, the plugin's own buttons) or, when it cannot read it, ends it unshown and tells Claude why. Kinds: a task presentation («N/M — name», the three sections, «Take it?»; buttons «Take it» / «Skip it»), a review finding (the same with a «Task:» line and «What do we do?»; Claude's solutions and «Leave as is» last), any other question (the three sections and the question as the last line), and the start (the one line «Start?»; buttons «Start» / «Don't start»). After three polls in a row it could not show, the owner gets one line about it. Claude's text never asks: a paragraph with a question mark, and a presentation in text (a title, a «Task:» line or a section heading, once a section follows it or a second kind of section comes), are hidden from the screen (a `MessageDisplay` hook, reading the batches of a message in their order), and the turn is sent back to Claude to ask it as a poll, at most three times a turn; the owner then sees one «Stop hook reported a problem» line, never the hidden question, and after the third time one line that a part of the answer was not shown. If a hook process fails to start or runs past its timeout, Claude Code shows the text as it is: no code can close that;
+- keeps the order of work on a task: the presentation poll → the owner's «Take it» → Claude's questions → the estimate → the start poll and the owner's «Start» → code; an estimate Small · Safe goes on at once. Only the buttons of the poll the plugin itself showed move it, never a label of another poll: the owner never types a word the plugin waits for. «Skip it» brings back the work the presentation put aside, and the start poll is shown only once the task is taken and estimated. The stage is kept per session in `~/.claude/sds/.work-order/`, which only the hooks write. Code written in a project with SDS between a presentation or an estimate and «Start» (file tools, and shell redirects, copies, `sed -i` and the like into the repository) is refused. An answer that offers two or more ways in text gets a note for Claude with the owner's next message. The order, the poll format and where the work stands are given with every message;
 - on every message, searches the project's SDS for what the message is about and gives Claude the best lines with their paths (at most 12 lines, 1500 characters), so questions about the project's history are answered from its records, not from memory. Russian and Ukrainian work words also find their English names (бекенд → backend), and a word finds its other names from `domain.md`.
 
 ## Install
@@ -41,7 +42,7 @@ A local copy works too: `/plugin marketplace add ./path/to/sds`. From a shell: `
 | `/sds:language` | Show or choose the plugin's language on this machine: `en` (default), `uk` or `ru` |
 | `/sds:status` | Show what the plugin sees for this folder |
 | `sds:rules` | The full SDS rules; Claude loads them before writing SDS files and before estimating a task |
-| `sds:task-presentation` | How a task is presented to the owner, and the order of work after it |
+| `sds:task-presentation` | How a task, a review finding or any question is put to the owner as a poll, and the order of work after it |
 | `sds:roadmap` | The phased plan of an Extra Large task |
 | `sds:git` | Commits, branches and pull requests: the ticket prefix from SDS, merge and never rebase |
 | `sds:delegate` | Handing code work to agents: the brief that keeps everything not asked for as it was, the plan check, the lead's read of every diff |
@@ -49,16 +50,17 @@ A local copy works too: `/plugin marketplace add ./path/to/sds`. From a shell: `
 
 ## Language
 
-The plugin speaks one language per machine, kept as `language` in `~/.claude/sds/registry.json`: `en` by default, `uk` or `ru`. `/sds:init` asks for it once; `/sds:language` shows or changes it. It sets the words Claude is told to use: the section names of a task presentation and the questions after it. The owner's own words are understood in all three languages, whatever is chosen.
+The plugin speaks one language per machine, kept as `language` in `~/.claude/sds/registry.json`: `en` by default, `uk` or `ru`. `/sds:init` asks for it once; `/sds:language` shows or changes it. It sets the words of the plugin's polls and of a presentation. The buttons of every language are recognised whatever is chosen.
 
 | | en (default) | uk | ru |
 |---|---|---|---|
-| Take a task | take it | беремо | берём |
-| Claude asks | Take it? | Беремо? | Берём? |
-| Start the work | start | починай | начинай |
-| Claude asks | Start? | Починати? | Начинать? |
+| Last line of a task presentation | Take it? | Беремо? | Берём? |
+| Its buttons | Take it · Skip it | Беремо · Не беремо | Берём · Не берём |
+| Last line of a review finding | What do we do? | Що робимо? | Что делаем? |
+| The last option of a finding | Leave as is | Залишити як є | Оставить как есть |
+| A finding's task line | Task: | Задача: | Задача: |
+| The start poll and its buttons | Start? — Start · Don't start | Починати? — Починати · Не починати | Начинать? — Начинать · Не начинать |
 | Presentation sections | The problem / Consequences (What it gives) / How to do it | Проблема / Наслідки (Що дає) / Як зробити | Проблема / Последствия (Что даёт) / Как сделать |
-| Choose one of several tasks | let's start with the first · take Binance | давай з першої · беремо Binance | давай с первой · берём Binance |
 
 ## How a project is recognised
 
