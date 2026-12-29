@@ -545,4 +545,28 @@ describe('writing project code', () => {
     assert.deepEqual(others.filter((command) => check(command)), []);
     assert.equal(writesCode({ toolName: 'PowerShell', toolInput: { command: "Set-Content -Path src/a.ts -Value 'x'" }, cwd: repo, configRoot }), true);
   });
+
+  test('shell: a cd to a variable is followed; after a cd to an unknown folder only absolute paths are code', () => {
+    const configRoot = sandbox.configRoot;
+    /** @param {string} command @param {string} [toolName] */
+    const check = (command, toolName = 'Bash') => writesCode({ toolName, toolInput: { command }, cwd: repo, configRoot });
+    const scratch = path.join(sandbox.root, 'scratch').replaceAll('\\', '/');
+    const code = repo.replaceAll('\\', '/');
+    [
+      `S=${scratch}; cd $S; cat a.js | head -40; cat > ref.js <<'EOF'\nconst a = 1;\nEOF`,
+      `export S="${scratch}" && cd "\${S}/sub" && touch x`,
+      `R=${scratch}\nS=$R/sub\ncd $S\ntouch x`,
+      'cd $(mktemp -d) && touch x',
+      'cd "$UNKNOWN" && echo x > a.ts',
+    ].forEach((command) => assert.equal(check(command), false, command));
+    assert.equal(check(`$s = '${scratch}'; Set-Location $s; Set-Content a.ts 'x'`, 'PowerShell'), false);
+    [
+      `S=${code}/src; cd $S; touch a.ts`,
+      'S=src; cd $S && echo x > a.ts',
+      `cd $UNKNOWN && echo x > "${code}/a.ts"`,
+      `S=${scratch}; cd $S; cd "${code}"; touch a.ts`,
+      `S=${scratch}; echo x > a.ts`,
+      'OUT=$(node build.js > src/a.ts)',
+    ].forEach((command) => assert.equal(check(command), true, command));
+  });
 });
