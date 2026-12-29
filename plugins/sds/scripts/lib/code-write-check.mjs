@@ -39,25 +39,32 @@ const GIT_WRITES = new Set(['apply', 'am']);
 const GIT_VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree']);
 const URL = /^[a-z][\w+.-]*:\/\//iu;
 const VARIABLE_OR_SUBSTITUTION = /^[$(]/u;
+/** A segment that only sets a variable: `S=C:/x`, `export S="…"`, `$s = '…'`; not `S=x node a.js`, which sets it for one command. */
+const ASSIGNMENT = /^\s*(?:export\s+)?\$?(?<name>[a-z_]\w*)\s*=\s*(?<value>\$\(.*|\S*)\s*$/isu;
+const VARIABLE = /\$(?:\{(\w+)\}|(\w+))/gu;
 const GIT_BASH_DRIVE = /^\/([a-z])(?=\/|$)/iu;
 const PROBE_NAME = 'file';
 
 /**
  * An absolute path for a word of a command run in `folder`, or null when the word is not a path the check can follow.
- * @param {string} word @param {string} folder
+ * @param {string} word @param {string | null} folder null when the command moved to a folder that is not known
  */
 const resolveWord = (word, folder) => {
   const plain = unquote(word);
   if (plain === '' || plain.startsWith('-') || NULL_DEVICE.test(plain) || URL.test(plain) || VARIABLE_OR_SUBSTITUTION.test(plain)) return null;
   const home = plain === '~' || plain.startsWith('~/') || plain.startsWith('~\\') ? path.join(os.homedir(), plain.slice(1)) : plain;
   const native = process.platform === 'win32' ? home.replace(GIT_BASH_DRIVE, '$1:') : home;
+  if (folder === null) return path.isAbsolute(native) ? path.resolve(native) : null;
   return path.resolve(folder, native);
 };
+
+/** The word with the variables the command itself has set put in. @param {string} word @param {Map<string, string>} variables */
+const withVariables = (word, variables) => word.replace(VARIABLE, (whole, braced, bare) => variables.get(braced ?? bare) ?? whole);
 
 /**
  * A file or folder inside a git work tree. The work tree is looked for from the parent folder, so a folder is checked
  * through a name inside it: the root of a repository is code too.
- * @param {string} word @param {string} folder @param {string} configRoot
+ * @param {string} word @param {string | null} folder @param {string} configRoot
  */
 const isCodeTarget = (word, folder, configRoot) => {
   const resolved = resolveWord(word, folder);
@@ -97,7 +104,8 @@ const writtenPathsOf = (segment, restore) => {
 };
 
 /**
- * Whether a Bash or PowerShell command writes project code.
+ * Whether a Bash or PowerShell command writes project code. After a `cd` to a folder that cannot be told without running
+ * the command (`cd $(mktemp -d)`), relative paths are not taken for code; absolute ones are still checked.
  * @param {{ toolInput: unknown, cwd: string, configRoot: string }} input
  */
 const shellWritesCode = ({ toolInput, cwd, configRoot }) => {
@@ -108,11 +116,16 @@ const shellWritesCode = ({ toolInput, cwd, configRoot }) => {
   const result = segments.reduce(
     (state, { text }) => {
       if (state.writes) return state;
+      const assignment = ASSIGNMENT.exec(text)?.groups;
+      const variables =
+        assignment === undefined
+          ? state.variables
+          : new Map(state.variables).set(assignment.name ?? '', withVariables(unquote(restore(assignment.value ?? '')), state.variables));
       const folder = changedFolderOf(text, restore);
-      if (folder !== null) return { ...state, folder: resolveWord(folder, state.folder) ?? state.folder };
-      return { ...state, writes: writtenPathsOf(text, restore).some((word) => isCodeTarget(word, state.folder, configRoot)) };
+      if (folder !== null) return { ...state, folder: resolveWord(withVariables(folder, state.variables), state.folder) };
+      return { ...state, variables, writes: writtenPathsOf(text, restore).some((word) => isCodeTarget(word, state.folder, configRoot)) };
     },
-    { folder: cwd, writes: false },
+    { folder: /** @type {string | null} */ (cwd), variables: /** @type {Map<string, string>} */ (new Map()), writes: false },
   );
   return result.writes;
 };
