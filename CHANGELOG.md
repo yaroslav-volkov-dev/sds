@@ -2,6 +2,13 @@
 
 Every release raises `version` in `plugins/sds/.claude-plugin/plugin.json` and gets a section here, newest first, and a git tag `v<version>`. Claude Code updates an installed plugin only when that version changes. Versions follow [semantic versioning](https://semver.org): a new feature raises the minor number, a fix the patch number.
 
+## 0.6.0 — 2026-12-29
+
+- A poll is only for a choice the owner makes: a finding (a review finding, a bug), a task presentation once the task is fully studied, and a question with a real fork. Everything else, yes-or-no questions included, is plain text.
+- Removed the order of work: no «Take it» / «Skip it» and «Start» / «Don't start» polls, no stage of work kept per session, no refusal of code before «Start», no `PostToolUse` hook.
+- A task presentation offers Claude's ways to do it and ends with «What do we do?», like a review finding.
+- Questions in Claude's text are no longer hidden; a presentation in text still is, and the turn is sent back to give it as a poll.
+
 ## 0.5.0 — 2026-12-29
 
 - Every question to the owner is a poll the plugin rebuilds in the SDS format before he sees it: plain text, headings on their own lines, the plugin's own buttons. A poll it cannot read is ended unshown, and Claude gets the reason.

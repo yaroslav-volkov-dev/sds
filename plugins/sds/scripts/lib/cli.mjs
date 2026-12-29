@@ -5,7 +5,6 @@ import { runInit } from './commands/init.mjs';
 import { runLanguage } from './commands/language.mjs';
 import { runLink } from './commands/link.mjs';
 import { runMigrate } from './commands/migrate.mjs';
-import { runPostToolUse } from './commands/post-tool-use.mjs';
 import { runPreToolUse } from './commands/pre-tool-use.mjs';
 import { runPromptContext } from './commands/prompt-context.mjs';
 import { runAppend, runEdit, runWrite } from './commands/sds-file.mjs';
@@ -21,7 +20,6 @@ import { resolveLocations } from './locations.mjs';
 const COMMANDS = {
   'session-start': runSessionStart,
   'pre-tool-use': runPreToolUse,
-  'post-tool-use': runPostToolUse,
   'prompt-context': runPromptContext,
   stop: runStop,
   'subagent-stop': runSubagentStop,
@@ -47,7 +45,7 @@ const OPTIONS = /** @type {const} */ ({
 });
 
 const USAGE =
-  'sds.mjs session-start | pre-tool-use | post-tool-use | prompt-context | stop | subagent-stop | write <file> [--replace] | append <file> | edit <file> [--all] (text on stdin) | status [--json] | init [--json] | link <key> | link --new <key> | ignore | migrate --key <key> | role "<role>" | language [en|uk|ru], each with optional --cwd <dir>';
+  'sds.mjs session-start | pre-tool-use | prompt-context | stop | subagent-stop | write <file> [--replace] | append <file> | edit <file> [--all] (text on stdin) | status [--json] | init [--json] | link <key> | link --new <key> | ignore | migrate --key <key> | role "<role>" | language [en|uk|ru], each with optional --cwd <dir>';
 
 /** @param {string} message @returns {import('./commands/shared.mjs').CommandResult} */
 const fail = (message) => ({ exitCode: 1, stdout: '', stderr: `${message.replace(/\s*\n\s*/g, ' ')}\n` });

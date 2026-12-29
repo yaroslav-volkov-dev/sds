@@ -2,21 +2,20 @@ import { TERMS } from './language.mjs';
 import { plainLine, SECTION_KEYS, sectionHeadingOf, sectionProblemsOf, taskLineOf, titleOf } from './presentation.mjs';
 
 /**
- * Every question to the owner is a poll, and the owner sees only the plugin's own version of it: the hook before
- * AskUserQuestion reads the agent's poll, and either rebuilds it in the SDS format (plain text, headings on their own
- * lines, the plugin's own buttons) or, when it cannot, keeps it from the owner and tells the agent why. Kinds:
- * - a task presentation: a title «N/M — name», the three sections and «Take it?»; buttons «Take it» / «Skip it»;
- * - a review finding: the same with a «Task:» line under the title and «What do we do?»; the agent's solutions and the
- *   «Leave as is», which the plugin keeps last in its own words;
- * - any other question: the three sections without a title and the question itself as the last line;
- * - the start: the one line «Start?», or ««task» — Start?»; buttons «Start» / «Don't start».
+ * A poll is for a choice the owner makes (rules/polls.md), and the owner sees only the plugin's own version of it: the
+ * hook before AskUserQuestion reads the agent's poll, and either rebuilds it in the SDS format (plain text, headings on
+ * their own lines) or, when it cannot, keeps it from the owner and tells the agent why. Kinds:
+ * - a task presentation: a title «N/M — name», the three sections and «What do we do?»; the agent's ways to do it;
+ * - a review finding: the same with a «Task:» line under the title; the agent's solutions and the «Leave as is», which
+ *   the plugin keeps last in its own words;
+ * - any other question: the three sections without a title and the question itself as the last line.
  */
 
-/** @typedef {'task' | 'finding' | 'question' | 'start'} PollKind */
+/** @typedef {'task' | 'finding' | 'question'} PollKind */
 /** @typedef {{ label: string, description: string }} PollOption */
 /** @typedef {{ question: string, header: string, multiSelect: boolean, options: PollOption[] }} PollQuestion */
 /**
- * @typedef {{ shown: true, kind: PollKind, question: PollQuestion, task: string | null }
+ * @typedef {{ shown: true, kind: PollKind, question: PollQuestion }
  *   | { shown: false, problems: string[] }} PollCheck
  */
 
@@ -26,8 +25,6 @@ const MAX_OPTIONS = 4;
 const MIN_OPTIONS = 2;
 const MAX_FIX_OPTIONS = MAX_OPTIONS - 1;
 
-/** The task in front of a start question: «Задача» — Начинать? */
-const TASK_PREFIX = /^«[^»\n]*»\s*[—–-]\s*/u;
 /** A label that leaves a finding as it is, in the agent's own words. */
 const LEAVE_WORDS =
   /^(?:оставить|оставляем|оставим|не\s+трогать|не\s+менять|ничего\s+не|залишити|залишаємо|не\s+чіпати|не\s+змінювати|нічого\s+не|leave|keep\s+(?:it\s+)?as\s+is|do\s+nothing|don't\s+change)(?!\p{L})/iu;
@@ -165,33 +162,9 @@ const renderText = (parsed, closing, terms) =>
   ].join('\n');
 
 /** @param {string} line */
-const isTakeQuestion = (line) => LANGUAGE_TERMS.some((terms) => sameWords(line, terms.takeQuestion));
-/** @param {string} line */
-const isFindingQuestion = (line) => LANGUAGE_TERMS.some((terms) => sameWords(line, terms.findingQuestion));
+const isChoiceQuestion = (line) => LANGUAGE_TERMS.some((terms) => sameWords(line, terms.choiceQuestion));
 /** @param {string} label */
 const isLeaveOption = (label) => LANGUAGE_TERMS.some((terms) => sameWords(label, terms.leaveOption)) || LEAVE_WORDS.test(label);
-
-/** @param {string} text */
-const isStartQuestion = (text) => {
-  const question = plainLine(text).replace(TASK_PREFIX, '');
-  return LANGUAGE_TERMS.some((terms) => sameWords(question, terms.startQuestion));
-};
-
-/** @param {import('./language.mjs').Terms} terms @param {string | null} task @returns {PollCheck} */
-const startPoll = (terms, task) => ({
-  shown: true,
-  kind: 'start',
-  task,
-  question: {
-    question: task === null ? terms.startQuestion : `«${task}» — ${terms.startQuestion}`,
-    header: terms.startOption.slice(0, MAX_HEADER),
-    multiSelect: false,
-    options: [
-      { label: terms.startOption, description: terms.startDescription },
-      { label: terms.stopOption, description: terms.stopDescription },
-    ],
-  },
-});
 
 /**
  * @param {ParsedText & { title: NonNullable<ParsedText['title']> }} parsed @param {PollOption[]} options
@@ -200,7 +173,6 @@ const startPoll = (terms, task) => ({
 const findingPoll = (parsed, options, terms) => {
   const fixes = options.filter((option) => !isLeaveOption(option.label));
   const problems = [
-    ...(parsed.taskLine === null ? [`no «${terms.task}:» line under the title: what the task is and what the review checked`] : []),
     ...(fixes.length === 0 ? ['no option that fixes the finding'] : []),
     ...(fixes.length > MAX_FIX_OPTIONS ? [`more than ${MAX_FIX_OPTIONS} solutions: «${terms.leaveOption}» takes the last place`] : []),
     ...(fixes.some((option) => option.description === '') ? ['an option without a description of what exactly changes'] : []),
@@ -209,9 +181,8 @@ const findingPoll = (parsed, options, terms) => {
   return {
     shown: true,
     kind: 'finding',
-    task: parsed.title.name,
     question: {
-      question: renderText(parsed, terms.findingQuestion, terms),
+      question: renderText(parsed, terms.choiceQuestion, terms),
       header: headerOf(parsed.title),
       multiSelect: false,
       options: [...fixes, { label: terms.leaveOption, description: terms.leaveDescription }],
@@ -219,21 +190,22 @@ const findingPoll = (parsed, options, terms) => {
   };
 };
 
-/** @param {ParsedText & { title: NonNullable<ParsedText['title']> }} parsed @param {import('./language.mjs').Terms} terms @returns {PollCheck} */
-const taskPoll = (parsed, terms) => ({
-  shown: true,
-  kind: 'task',
-  task: parsed.title.name,
-  question: {
-    question: renderText(parsed, terms.takeQuestion, terms),
-    header: headerOf(parsed.title),
-    multiSelect: false,
-    options: [
-      { label: terms.takeOption, description: terms.takeDescription },
-      { label: terms.skipOption, description: terms.skipDescription },
-    ],
-  },
-});
+/**
+ * @param {ParsedText & { title: NonNullable<ParsedText['title']> }} parsed @param {PollOption[]} options
+ * @param {import('./language.mjs').Terms} terms @returns {PollCheck}
+ */
+const taskPoll = (parsed, options, terms) => {
+  const problems = [
+    ...(options.length < MIN_OPTIONS ? [`fewer than ${MIN_OPTIONS} ways to do it: a task with one obvious way is said in one or two lines of text, not presented`] : []),
+    ...(options.some((option) => option.description === '') ? ['an option without a description of what exactly is done'] : []),
+  ];
+  if (problems.length > 0) return { shown: false, problems };
+  return {
+    shown: true,
+    kind: 'task',
+    question: { question: renderText(parsed, terms.choiceQuestion, terms), header: headerOf(parsed.title), multiSelect: false, options },
+  };
+};
 
 /**
  * @param {ParsedText} parsed @param {string} closing @param {PollOption[]} options @param {unknown} question
@@ -249,27 +221,24 @@ const questionPoll = (parsed, closing, options, question, terms) => {
   const fields = fieldsOf(question);
   const header = plainLine(stringOf(fields.header)).slice(0, MAX_HEADER);
   const multiSelect = fields.multiSelect === true;
-  return { shown: true, kind: 'question', task: null, question: { question: renderText(parsed, closing, terms), header, multiSelect, options } };
+  return { shown: true, kind: 'question', question: { question: renderText(parsed, closing, terms), header, multiSelect, options } };
 };
 
 /**
  * The poll the owner is to see, or why it cannot be shown.
- * @param {unknown} toolInput @param {import('./language.mjs').Terms} terms @param {string | null} task the task the work is on
- * @returns {PollCheck}
+ * @param {unknown} toolInput @param {import('./language.mjs').Terms} terms @returns {PollCheck}
  */
-export const checkPoll = (toolInput, terms, task) => {
+export const checkPoll = (toolInput, terms) => {
   const questions = questionsOf(toolInput);
   if (questions.length !== 1) return { shown: false, problems: ['one question per AskUserQuestion call, the next after the answer'] };
   const [question] = questions;
   const text = stringOf(fieldsOf(question).question).trim();
-  if (isStartQuestion(text)) return startPoll(terms, task);
   const parsed = parseText(text, terms);
   if (parsed.problems.length > 0 || parsed.closing === null) return { shown: false, problems: parsed.problems };
   const options = optionsOf(question);
   const { title } = parsed;
   if (title === null) return questionPoll(parsed, parsed.closing, options, question, terms);
   const titled = { ...parsed, title };
-  if (isTakeQuestion(parsed.closing)) return parsed.taskLine === null ? taskPoll(titled, terms) : { shown: false, problems: [`a «${terms.task}:» line belongs only to a review finding`] };
-  if (isFindingQuestion(parsed.closing)) return findingPoll(titled, options, terms);
-  return { shown: false, problems: [`the last line of a presentation is «${terms.takeQuestion}» for a task or «${terms.findingQuestion}» for a review finding`] };
+  if (!isChoiceQuestion(parsed.closing)) return { shown: false, problems: [`the last line of a presentation is «${terms.choiceQuestion}»`] };
+  return parsed.taskLine === null ? taskPoll(titled, options, terms) : findingPoll(titled, options, terms);
 };

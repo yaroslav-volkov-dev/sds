@@ -122,7 +122,7 @@ Git says *what* changed and rarely *why*: a commit is written while the reason i
 - **A roadmap belongs to exactly one task** and lives in its folder: `roadmap.md`, or `roadmaps/<topic>-<YYYY-MM-DD>.md` when the task has more than one plan over time. Its format and process: the `sds:roadmap` skill.
 - **A roadmap is a plan of action, not a register.** What could not be checked, what is still unclear, what is decided goes to `open-questions.md` and `logbook.md`, never into the roadmap: when the task is done, nobody reads its roadmap any more.
 - **A plan over several tasks is not a roadmap.** The split of a feature into tasks, their order and dependencies is the task list of `feature.md`. Product stages live in `product/plan.md`.
-- **A roadmap is a plan, not permission to implement.** After writing it, wait for the owner's explicit "start phase N".
+- **A roadmap is a plan, not permission to implement.** After writing it, wait for the owner to say explicitly to start phase N.
 - Language: the owner's choice.
 
 ### open-questions.md: what is still open
@@ -177,7 +177,7 @@ Every task gets two independent estimates when it arrives. **Size** says how muc
 An estimate whose self-check needs checker agents names their price (~N agents, time) together with size and risk; once the owner confirms it, that is permission for those agents, for an Extra Large task after every phase. It is not permission for a deep review.
 
 **Changing an estimate:**
-- Small · Safe needs no confirmation: the agent does it at once and states the estimate in its reply. Every other estimate waits for the owner's «Start» in the start poll.
+- Small · Safe needs no confirmation: the agent does it at once and states the estimate in its reply. Every other estimate waits for the owner to say to do it, in his own words.
 - An estimate only grows, and only out loud: more work or a dangerous place found along the way, the agent stops, names the new estimate and waits for the owner.
 - Only the owner lowers an estimate.
 
@@ -188,12 +188,12 @@ An estimate whose self-check needs checker agents names their price (~N agents, 
   1. the owner asks to present tasks one by one (a list, an audit, cards): each is presented with the `sds:task-presentation` skill;
   2. the owner says what the task is: the agent analyses it and proposes a solution, the recommended option first.
 
-  Then the same either way: the owner picks the solution; the agent asks its questions, if any, and gives the estimate (size, risk, time, and the price of checker agents when the self-check needs them); the agent asks the start poll and the owner presses «Start»; the agent does the work, runs lint and build, checks the result itself (in the browser when there is an interface) and fixes what the check finds, writes the result to the task's `logbook.md` and sets "in review". The detailed plan is the agent's own; it is shown only when the owner asks.
+  Then the same either way: the owner picks the solution; the agent asks its questions, if any, and gives the estimate (size, risk, time, and the price of checker agents when the self-check needs them); the owner says to do it; the agent does the work, runs lint and build, checks the result itself (in the browser when there is an interface) and fixes what the check finds, writes the result to the task's `logbook.md` and sets "in review". The detailed plan is the agent's own; it is shown only when the owner asks.
 
   **Before any estimate the agent checks the task's whole scope itself**: every item of the card and the design, where each piece of data comes from and what is missing, what must change with it (other repositories, translations, docs, tests the project writes, migrations, settings), what is needed from others, what could not be checked. A part found at the end that the estimate missed is the failure to avoid. The scope goes into the task's `task.md` (what it covers and what not) and `open-questions.md`; the chat gets only the conclusion: the estimate, what the work is made of in one or two sentences, anything beyond the obvious change in one line, what needs the owner's decision. The plugin gives this rule before the answer, on every message that asks for an analysis or an estimate: the answer the owner sees is final: it is not sent back for its scope. An answer that gives hours without writing `task.md` in that turn, or runs past 900 characters without the owner asking for details, is only written to `scope-log.jsonl` in the SDS root for review.
 - **Large.** Like Medium, but the self-check is done by checker agents, one per layer, and everything plainly wrong they find is fixed and checked again before "in review". The owner gets the result and only the questions that need him.
-- **Extra Large.** The estimate and `task.md`, then `roadmap.md` with the phases (`sds:roadmap`), then the start poll of phase N and the owner's «Start». Each phase: its plan, the work, the self-check by checker agents and its fixes, an entry in `logbook.md`. Two modes, chosen by the owner and written in `task.md`:
-  - `Phases: with stops` (the default): after every phase the agent waits for the owner's check and his «Start» in the start poll of the next phase;
+- **Extra Large.** The estimate and `task.md`, then `roadmap.md` with the phases (`sds:roadmap`), then the owner's word to start phase N. Each phase: its plan, the work, the self-check by checker agents and its fixes, an entry in `logbook.md`. Two modes, chosen by the owner and written in `task.md`:
+  - `Phases: with stops` (the default): after every phase the agent waits for the owner's check and his word to start the next phase;
   - `Phases: without stops` (an MVP): the owner chooses to do all phases in a row and checks the whole product at the end. A question that needs him and touches money, data or access is asked right after the phase that found it; the others are collected and asked together at the end. When the whole project is an MVP, the owner says so once and it is written in `product/plan.md`.
 
   Nothing inside a phase is split or recorded: its steps live only in its plan mode.

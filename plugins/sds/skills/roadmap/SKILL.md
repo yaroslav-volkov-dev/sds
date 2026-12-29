@@ -14,7 +14,7 @@ A roadmap is not a list of features per quarter. It is a detailed, verified plan
 
 ## Hard rules
 
-- **A plan, not permission to implement.** Finish the roadmap and stop. Wait for the owner's "start phase N".
+- **A plan, not permission to implement.** Finish the roadmap and stop. Wait for the owner to say to start phase N.
 - **Every phase is shippable on its own**: its own commit (or several) in the task's one branch and PR; lint and build green after the phase.
 - **Every phase ends with the self-check by checker agents** (sds:review): what is plainly wrong is fixed without the owner, only what needs his decision goes to him. A deep review through Workflow only on his word. The phase mode decides what happens next:
   - `Phases: with stops` (the default): after each phase the agent waits for the owner's check and "start the next phase";
@@ -91,4 +91,4 @@ A roadmap is not a list of features per quarter. It is a detailed, verified plan
 3. **Verify every path** you cite; drop or mark the ones that do not resolve.
 4. **Order phases by dependency**: unblocking first, then data and API, then the interface on top of them, polish last.
 5. **Write decisions and open questions** into the task's `logbook.md` and `open-questions.md`, then write the roadmap.
-6. **Stop.** Give the owner the phases and the estimate, and wait for "start phase N".
+6. **Stop.** Give the owner the phases and the estimate, and wait for the owner to say to start phase N.

@@ -201,5 +201,5 @@ export const offersOptions = (text) => {
  */
 export const answerProblemNote = (answer) =>
   offersOptions(answer)
-    ? 'Your previous answer offered two or more ways to solve something in text. A choice for the owner is a poll in the SDS format (the order of work rule); one obvious way is said in one or two lines. Keep to this from this answer on; do not rewrite the old answer.'
+    ? 'Your previous answer offered two or more ways to solve something in text. A choice for the owner is a poll in the SDS format (the poll rule); one obvious way is said in one or two lines. Keep to this from this answer on; do not rewrite the old answer.'
     : null;

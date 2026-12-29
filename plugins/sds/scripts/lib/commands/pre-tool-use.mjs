@@ -1,32 +1,18 @@
-import { writesCode } from '../code-write-check.mjs';
 import { readTerms } from '../language.mjs';
 import { readJsonFile, writeJsonAtomic } from '../fs-utils.mjs';
 import { checkPoll, questionsOf } from '../poll.mjs';
 import { sessionFileOf } from '../session-files.mjs';
 import { checkShellWrite, renderShellRefusal } from '../shell-check.mjs';
-import {
-  canAskStart,
-  notStartableProblem,
-  notStartedReason,
-  readWorkState,
-  savePendingPoll,
-  saveWorkState,
-  stateAfterPresentation,
-  waitsForStart,
-} from '../work-order.mjs';
 import { locateSdsFile } from '../write-check.mjs';
 import { findSdsDir } from './find-sds-dir.mjs';
 import { describeSdsFileCommands } from './sds-file.mjs';
 import fs from 'node:fs';
-import { parseHookInput, readWorkOrderRule, stringOrNull, succeed } from './shared.mjs';
+import { parseHookInput, readPollRule, stringOrNull, succeed } from './shared.mjs';
 
 const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit']);
 const ASK_TOOL = 'AskUserQuestion';
 /** Every this many polls in a row the plugin could not show, the owner gets one line about it. */
 const KEPT_POLLS_NOTICE_EVERY = 3;
-
-/** @param {string} reason */
-const deny = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
 
 /**
  * The poll the owner sees instead of the agent's: Claude Code shows the replaced input, the plugin's question and
@@ -48,7 +34,7 @@ const keepPoll = (toolInput, note, notice) => ({
   ...(notice === null ? {} : { systemMessage: notice }),
 });
 
-/** @param {string[]} problems @param {string | null} rule the order-of-work rule */
+/** @param {string[]} problems @param {string | null} rule the poll rule */
 const keptNote = (problems, rule) =>
   `This poll was NOT shown to the owner and was not answered: ${problems.join('; ')}. Ask it again as a poll in the SDS format${rule === null ? '.' : `:\n${rule.trim()}`}`;
 
@@ -76,58 +62,19 @@ const countKeptPoll = (sdsRoot, sessionId, isKept, terms) => {
 };
 
 /**
- * What the plugin does with a poll in a project with SDS: shows it as rebuilt, or keeps it from the owner with the
- * reason; null outside SDS.
- * @param {Record<string, unknown>} hookInput @param {import('./shared.mjs').CommandContext} context
- * @returns {{ check: import('../poll.mjs').PollCheck, state: import('../work-order.mjs').WorkState | null, sessionId: string | null, terms: import('../language.mjs').Terms } | null}
- */
-const judgePoll = (hookInput, context) => {
-  const cwd = context.cwdGiven ? context.cwd : (stringOrNull(hookInput.cwd) ?? context.cwd);
-  if (findSdsDir({ cwd, locations: context.locations, now: context.now }) === null) return null;
-  const terms = readTerms(context.locations.registryPath);
-  const sessionId = stringOrNull(hookInput.session_id);
-  const state = sessionId === null ? null : readWorkState(context.locations.sdsRoot, sessionId);
-  const check = checkPoll(hookInput.tool_input, terms, state?.task ?? null);
-  const isEarlyStart = check.shown && check.kind === 'start' && !canAskStart(state);
-  if (isEarlyStart && state !== null) return { check: { shown: false, problems: [notStartableProblem(state, terms)] }, state, sessionId, terms };
-  return { check, state, sessionId, terms };
-};
-
-/**
- * A poll in a project with SDS: shown as the plugin rebuilds it, or kept from the owner with a note to the agent. A
- * task or start poll on screen is remembered, so that only its own buttons move the work (post-tool-use.mjs); a task
- * presentation puts its task on the table.
+ * A poll in a project with SDS: shown as the plugin rebuilds it, or kept from the owner with a note to the agent; null
+ * outside SDS, where the poll is shown as written.
  * @param {Record<string, unknown>} hookInput @param {import('./shared.mjs').CommandContext} context
  */
 const pollAnswer = (hookInput, context) => {
-  const judged = judgePoll(hookInput, context);
-  if (judged === null) return null;
-  const { check, state, sessionId, terms } = judged;
-  const { sdsRoot } = context.locations;
-  const toolInput = hookInput.tool_input !== null && typeof hookInput.tool_input === 'object' ? /** @type {Record<string, unknown>} */ (hookInput.tool_input) : {};
-  const notice = countKeptPoll(sdsRoot, sessionId, !check.shown, terms);
-  if (!check.shown) return keepPoll(toolInput, keptNote(check.problems, readWorkOrderRule(context.scriptPath, terms)), notice);
-  if (sessionId === null) return showPoll(check.question);
-  const isPluginPoll = check.kind === 'task' || check.kind === 'start';
-  savePendingPoll(sdsRoot, sessionId, isPluginPoll ? { kind: check.kind, question: check.question.question, task: check.task } : null);
-  if (check.kind === 'task' && check.task !== null) saveWorkState(sdsRoot, sessionId, state, stateAfterPresentation(state, check.task), context.now);
-  return showPoll(check.question);
-};
-
-/**
- * Code before the owner's «Start», in a project with SDS: refused, the one step that cannot be let through.
- * @param {Record<string, unknown>} hookInput @param {import('./shared.mjs').CommandContext} context
- * @returns {string | null} the reason
- */
-const codeBeforeStart = (hookInput, context) => {
-  const sessionId = stringOrNull(hookInput.session_id);
-  const state = sessionId === null ? null : readWorkState(context.locations.sdsRoot, sessionId);
-  if (state === null || !waitsForStart(state)) return null;
-  const isCodeWrite = writesCode({ toolName: hookInput.tool_name, toolInput: hookInput.tool_input, cwd: hookInput.cwd, configRoot: context.locations.configRoot });
-  if (!isCodeWrite) return null;
   const cwd = context.cwdGiven ? context.cwd : (stringOrNull(hookInput.cwd) ?? context.cwd);
-  const inSds = findSdsDir({ cwd, locations: context.locations, now: context.now }) !== null;
-  return inSds ? notStartedReason(state, readTerms(context.locations.registryPath)) : null;
+  if (findSdsDir({ cwd, locations: context.locations, now: context.now }) === null) return null;
+  const terms = readTerms(context.locations.registryPath);
+  const check = checkPoll(hookInput.tool_input, terms);
+  const toolInput = hookInput.tool_input !== null && typeof hookInput.tool_input === 'object' ? /** @type {Record<string, unknown>} */ (hookInput.tool_input) : {};
+  const notice = countKeptPoll(context.locations.sdsRoot, stringOrNull(hookInput.session_id), !check.shown, terms);
+  if (!check.shown) return keepPoll(toolInput, keptNote(check.problems, readPollRule(context.scriptPath, terms)), notice);
+  return showPoll(check.question);
 };
 
 /** @param {Record<string, unknown>} hookInput @param {import('../locations.mjs').Locations} locations */
@@ -164,27 +111,11 @@ const pollAnswerOrKept = (hookInput, context) => {
 };
 
 /**
- * The order-of-work checks on their own: their failure lets a code write through with a notice and never touches the
- * SDS checks.
- * @param {Record<string, unknown>} hookInput @param {import('./shared.mjs').CommandContext} context
- */
-const workOrderAnswer = (hookInput, context) => {
-  try {
-    const reason = codeBeforeStart(hookInput, context);
-    return reason === null ? '' : JSON.stringify(deny(reason));
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return JSON.stringify({ systemMessage: `The SDS order-of-work check failed and let the call through unchecked: ${message}` });
-  }
-};
-
-/**
  * Hook mode before Write, Edit, MultiEdit, NotebookEdit, Bash, PowerShell and AskUserQuestion:
  * - SDS files are written only through the plugin's write, append and edit commands, which run the SDS write check;
  *   Write and Edit into SDS, and any other shell command that writes into an SDS folder, are refused;
  * - every poll is shown as the plugin rebuilds it in the SDS format, or kept from the owner with a note to the agent
- *   (poll.mjs); a task presentation puts its task on the table, the start poll waits for the estimate;
- * - the order of work on a task (work-order.mjs): no code before the owner's «Start» button, in a project with SDS.
+ *   (poll.mjs).
  * Its own failure never blocks a call, and the owner sees a one-line notice instead; a poll it could not check is
  * kept from the owner.
  * @param {import('./shared.mjs').CommandContext} context
@@ -202,7 +133,7 @@ export const runPreToolUse = (context) => {
       locations: context.locations,
     });
     if (shellRefusal !== null) return succeed(JSON.stringify(renderShellRefusal(shellRefusal, describeSdsFileCommands(context.scriptPath))));
-    return succeed(workOrderAnswer(hookInput, context));
+    return succeed('');
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return succeed(JSON.stringify({ systemMessage: `The SDS write check failed and let the call through unchecked: ${message}` }));

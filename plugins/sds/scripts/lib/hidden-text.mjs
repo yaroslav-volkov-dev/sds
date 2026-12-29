@@ -1,14 +1,12 @@
 import { presentationMarkOf } from './presentation.mjs';
 
 /**
- * What of the agent's text the owner does not see, in an SDS project: every question to the owner and every
- * presentation is a poll (poll.mjs), so text never holds one. A paragraph with a question mark is hidden whole. A
- * presentation is hidden from its first line on: a title «N/M — name», a finding's «Task:» line or a section heading
- * starts holding the text back, and a section heading after a title or a task line, or a second kind of section,
- * makes it a presentation; at the end of a message without one, the text held back is shown. Code, inline code and
- * links do not count. Claude Code shows a message in batches of whole lines; a paragraph is held back until it ends,
- * so it is shown or hidden whole, in its place. The same reading of a whole message tells the Stop hook what was
- * hidden.
+ * What of the agent's text the owner does not see, in an SDS project: a task presentation and a review finding are
+ * polls (poll.mjs), so text never holds one. A presentation is hidden from its first line on: a title «N/M — name», a
+ * finding's «Task:» line or a section heading starts holding the text back, and a section heading after a title or a
+ * task line, or a second kind of section, makes it a presentation; at the end of a message without one, the text held
+ * back is shown. Code does not count. Claude Code shows a message in batches of whole lines. The same reading of a
+ * whole message tells the Stop hook whether a presentation was hidden.
  */
 
 /** @typedef {import('./presentation.mjs').SectionKey} SectionKey */
@@ -21,17 +19,13 @@ import { presentationMarkOf } from './presentation.mjs';
  * @property {boolean} hasOpener a title or a task line was seen
  * @property {SectionKey[]} sections the kinds of section headings seen
  * @property {boolean} inPresentation from here on the message is hidden
- * @property {string[]} paragraph the pieces of the paragraph held back, each with its line break
  * @property {string[]} held text held back since the first line that may open a presentation
- * @property {boolean} hidQuestion
  * @property {boolean} hidPresentation
  */
 
 const OPENING_FENCE = /^ {0,3}(?<fence>`{3,}|~{3,})(?<info>.*)$/u;
 const CLOSING_FENCE = /^ {0,3}(?<fence>`{3,}|~{3,})\s*$/u;
 const BACKTICK = '`';
-const INLINE_CODE = /`[^`\n]*`/gu;
-const LINK = /\bhttps?:\/\/\S+/gu;
 const LINE_PIECE = /[^\n]*\n|[^\n]+$/gu;
 const MIN_SECTIONS = 2;
 
@@ -43,14 +37,9 @@ export const newDisplayState = (messageId) => ({
   hasOpener: false,
   sections: [],
   inPresentation: false,
-  paragraph: [],
   held: [],
-  hidQuestion: false,
   hidPresentation: false,
 });
-
-/** @param {string} line */
-const asksQuestion = (line) => line.replace(INLINE_CODE, '').replace(LINK, '').includes('?');
 
 /** @param {string} piece */
 const lineOf = (piece) => piece.replace(/\r?\n$/u, '');
@@ -80,16 +69,6 @@ const emit = (state, text) => {
   return { state, shown: text };
 };
 
-/** The held-back paragraph, shown or hidden whole. @param {DisplayState} state @returns {{ state: DisplayState, shown: string }} */
-const flushParagraph = (state) => {
-  if (state.paragraph.length === 0) return { state, shown: '' };
-  const text = state.paragraph.join('');
-  const cleared = { ...state, paragraph: [] };
-  const isQuestion = !state.inPresentation && state.paragraph.some((piece) => asksQuestion(lineOf(piece)));
-  if (isQuestion) return { state: { ...cleared, hidQuestion: true }, shown: '' };
-  return emit(cleared, text);
-};
-
 /**
  * A line that may open a presentation: a title or a task line opens one with any section after it, sections alone
  * make one from two kinds on. Once it is one, the text held back is dropped.
@@ -113,22 +92,14 @@ const readPiece = (state, piece) => {
     return emit({ ...state, fence }, piece);
   }
   const opening = openingFenceOf(line);
-  if (opening !== null) {
-    const flushed = flushParagraph(state);
-    const next = emit({ ...flushed.state, fence: opening }, piece);
-    return { state: next.state, shown: flushed.shown + next.shown };
-  }
-  if (line.trim() === '') {
-    if (state.paragraph.length > 0) return flushParagraph({ ...state, paragraph: [...state.paragraph, piece] });
-    return emit(state, piece);
-  }
-  const marked = state.inPresentation ? state : markLine(state, line);
-  return { state: { ...marked, paragraph: [...marked.paragraph, piece] }, shown: '' };
+  if (opening !== null) return emit({ ...state, fence: opening }, piece);
+  if (line.trim() === '' || state.inPresentation) return emit(state, piece);
+  return emit(markLine(state, line), piece);
 };
 
 /**
- * One batch of a message: what to show in its place, and the state for the next batch. The last batch shows the
- * paragraph held back and the text held back for a presentation that did not come, or hides them.
+ * One batch of a message: what to show in its place, and the state for the next batch. The last batch shows the text
+ * held back for a presentation that did not come.
  * @param {DisplayState} state @param {string} delta @param {boolean} isFinal
  * @returns {{ state: DisplayState, shown: string }}
  */
@@ -141,16 +112,9 @@ export const readBatch = (state, delta, isFinal) => {
     { state: { ...state, nextIndex: state.nextIndex + 1 }, shown: '' },
   );
   if (!isFinal) return read;
-  const flushed = flushParagraph(read.state);
-  const held = flushed.state.inPresentation ? '' : flushed.state.held.join('');
-  return { state: { ...flushed.state, held: [] }, shown: read.shown + flushed.shown + held };
+  const held = read.state.inPresentation ? '' : read.state.held.join('');
+  return { state: { ...read.state, held: [] }, shown: read.shown + held };
 };
 
-/**
- * What a whole message hid from the owner.
- * @param {string} text @returns {{ question: boolean, presentation: boolean }}
- */
-export const hiddenPartsOf = (text) => {
-  const { state } = readBatch(newDisplayState(''), text, true);
-  return { question: state.hidQuestion, presentation: state.hidPresentation };
-};
+/** Whether a whole message hid a presentation from the owner. @param {string} text */
+export const hidesPresentationIn = (text) => readBatch(newDisplayState(''), text, true).state.hidPresentation;

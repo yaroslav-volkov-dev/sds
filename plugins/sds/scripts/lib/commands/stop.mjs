@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { clearPendingEdits, readPendingEdits, recordsBehaviourCheck } from '../agent-edits.mjs';
 import { readJsonFile, writeJsonAtomic } from '../fs-utils.mjs';
-import { hiddenPartsOf } from '../hidden-text.mjs';
+import { hidesPresentationIn } from '../hidden-text.mjs';
 import { answerProblemNote } from '../presentation.mjs';
-import { findScopeProblem, isTaskAnalysis, readLastTurn } from '../scope.mjs';
+import { findScopeProblem, readLastTurn } from '../scope.mjs';
 import { readTerms } from '../language.mjs';
 import { sessionFileOf } from '../session-files.mjs';
-import { estimateOf, readWorkState, saveAnswerNote, saveWorkState, stateAfterAgent } from '../work-order.mjs';
+import { saveAnswerNote } from '../answer-note.mjs';
 import { findSdsDir } from './find-sds-dir.mjs';
 import { parseHookInput, stringOrNull, succeed } from './shared.mjs';
 
@@ -28,17 +28,6 @@ const logScopeProblem = (context, sdsDir, transcriptPath, turn, answer) => {
   fs.appendFileSync(path.join(context.locations.sdsRoot, SCOPE_LOG_FILE), `${JSON.stringify(entry)}\n`);
 };
 
-/**
- * An estimate waits for «Start» (work-order.mjs).
- * @param {import('./shared.mjs').CommandContext} context @param {string} sessionId
- * @param {ReturnType<typeof readLastTurn>} turn @param {string} answer
- */
-const recordAgentStep = (context, sessionId, turn, answer) => {
-  const before = readWorkState(context.locations.sdsRoot, sessionId);
-  const after = stateAfterAgent(before, { estimate: estimateOf([...turn.texts, answer].join('\n')), isNewEstimate: isTaskAnalysis(turn.prompt) });
-  saveWorkState(context.locations.sdsRoot, sessionId, before, after, context.now);
-};
-
 /** @param {string} sdsRoot @param {string} sessionId */
 const sentBackFileOf = (sdsRoot, sessionId) => sessionFileOf(sdsRoot, sessionId, '.sent-back.json');
 
@@ -55,18 +44,13 @@ const readSentBack = (filePath) => {
 const turnTextsOf = (texts, lastAnswer) => (lastAnswer === null || texts.at(-1) === lastAnswer ? texts : [...texts, lastAnswer]);
 
 /**
- * What the owner did not see in the messages of the turn not checked yet (hidden-text.mjs): a question or a
- * presentation.
- * @param {string[]} texts @returns {'a question' | 'a presentation' | null}
+ * Whether the owner did not see a presentation in the messages of the turn not checked yet (hidden-text.mjs).
+ * @param {string[]} texts
  */
-const hiddenIn = (texts) => {
-  const parts = texts.map(hiddenPartsOf);
-  if (parts.some((part) => part.presentation)) return 'a presentation';
-  return parts.some((part) => part.question) ? 'a question' : null;
-};
+const hidesPresentation = (texts) => texts.some(hidesPresentationIn);
 
 /**
- * What the Stop hook answers about hidden text: the agent asks it again as a poll; after MAX_SENT_BACK answers sent
+ * What the Stop hook answers about a hidden presentation: the agent gives it again as a poll; after MAX_SENT_BACK answers sent
  * back in one turn the agent stops, and the owner gets one line that a part of the answer was not shown. A new turn
  * starts the count again, and every message of the turn is read once.
  * @param {string} sdsRoot @param {string} sessionId @param {{ texts: string[], isContinuation: boolean, terms: import('../language.mjs').Terms }} turn
@@ -75,23 +59,22 @@ const hiddenIn = (texts) => {
 const hiddenTextAnswer = (sdsRoot, sessionId, { texts, isContinuation, terms }) => {
   const filePath = sentBackFileOf(sdsRoot, sessionId);
   const sentBack = isContinuation ? readSentBack(filePath) : { count: 0, checked: 0 };
-  const hidden = hiddenIn(texts.slice(sentBack.checked));
-  if (hidden === null || sentBack.count >= MAX_SENT_BACK) {
+  const isHidden = hidesPresentation(texts.slice(sentBack.checked));
+  if (!isHidden || sentBack.count >= MAX_SENT_BACK) {
     fs.rmSync(filePath, { force: true });
-    return hidden === null ? null : { systemMessage: terms.hiddenNotice };
+    return isHidden ? { systemMessage: terms.hiddenNotice } : null;
   }
   writeJsonAtomic(filePath, { count: sentBack.count + 1, checked: texts.length });
   return {
     decision: 'block',
-    reason: `SDS: your text held ${hidden}, and the owner did not see that part. Ask it as a poll (AskUserQuestion) in the SDS format; text to the owner holds no question marks and no presentations.`,
+    reason: 'SDS: your text held a presentation, and the owner did not see that part. Give it as a poll (AskUserQuestion) in the SDS format; text to the owner holds no presentations.',
   };
 };
 
 /**
  * Hook mode when the agent stops, in a project with SDS:
- * - a turn whose messages held a question or a presentation, which the owner did not see (hidden-text.mjs), is sent
- *   back: the agent asks it again as a poll; at most MAX_SENT_BACK times a turn, then the owner gets one line;
- * - the stage of work moves on an estimate in the answer (work-order.mjs);
+ * - a turn whose messages held a presentation, which the owner did not see (hidden-text.mjs), is sent back: the agent
+ *   gives it again as a poll; at most MAX_SENT_BACK times a turn, then the owner gets one line;
  * - an answer that offers two or more ways in text gets a note for the agent's next answer (presentation.mjs);
  * - an answer to a task analysis that gives an estimate without recording the scope in task.md, or is too long, is
  *   written to <sdsRoot>/scope-log.jsonl for review; never blocked, the owner has already seen it;
@@ -115,7 +98,6 @@ export const runStop = (context) => {
     if (!isContinuation) logScopeProblem(context, sdsDir, transcriptPath, turn, answer);
     const sessionId = stringOrNull(hookInput.session_id);
     if (sessionId === null) return succeed('');
-    recordAgentStep(context, sessionId, turn, answer);
     saveAnswerNote(context.locations.sdsRoot, sessionId, answerProblemNote(answer), context.now);
     const isChecked = readPendingEdits(context.locations.sdsRoot, sessionId) !== null && recordsBehaviourCheck(turn.commands);
     if (isChecked) clearPendingEdits(context.locations.sdsRoot, sessionId);

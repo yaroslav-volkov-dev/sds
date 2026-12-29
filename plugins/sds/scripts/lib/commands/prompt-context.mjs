@@ -5,9 +5,9 @@ import { readTerms } from '../language.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sdsMarkOf } from '../session-files.mjs';
-import { describeWorkState, readWorkState, takeAnswerNote } from '../work-order.mjs';
+import { takeAnswerNote } from '../answer-note.mjs';
 import { findSdsDir } from './find-sds-dir.mjs';
-import { parseHookInput, readOwnerTextRule, readWorkOrderRule, stringOrNull, succeed } from './shared.mjs';
+import { parseHookInput, readOwnerTextRule, readPollRule, stringOrNull, succeed } from './shared.mjs';
 
 /** @param {string} sdsDir @param {string[]} lines */
 const linesBlock = (sdsDir, lines) =>
@@ -19,14 +19,14 @@ const linesBlock = (sdsDir, lines) =>
       ];
 
 /**
- * @param {{ sdsDir: string, lines: string[], withScopeRule: boolean, ownerTextRule: string | null, workOrderRule: string | null, workNotes: string[] }} input
+ * @param {{ sdsDir: string, lines: string[], withScopeRule: boolean, ownerTextRule: string | null, pollRule: string | null, workNotes: string[] }} input
  */
-const renderContext = ({ sdsDir, lines, withScopeRule, ownerTextRule, workOrderRule, workNotes }) => ({
+const renderContext = ({ sdsDir, lines, withScopeRule, ownerTextRule, pollRule, workNotes }) => ({
   hookSpecificOutput: {
     hookEventName: 'UserPromptSubmit',
     additionalContext: [
       ...(ownerTextRule === null ? [] : [ownerTextRule.trim()]),
-      ...(workOrderRule === null ? [] : [workOrderRule.trim()]),
+      ...(pollRule === null ? [] : [pollRule.trim()]),
       ...workNotes,
       ...(withScopeRule ? [SCOPE_RULE] : []),
       ...linesBlock(sdsDir, lines),
@@ -35,23 +35,21 @@ const renderContext = ({ sdsDir, lines, withScopeRule, ownerTextRule, workOrderR
 });
 
 /**
- * Where the work stands (work-order.mjs), the note on the agent's previous answer and the reminder about code edited
- * by agents and not yet checked, for the agent before it answers. The owner's words move nothing: only the buttons of
- * the plugin's polls do.
- * @param {import('./shared.mjs').CommandContext} context @param {string | null} sessionId @param {import('../language.mjs').Terms} terms
+ * The note on the agent's previous answer and the reminder about code edited by agents and not yet checked, for the
+ * agent before it answers.
+ * @param {import('./shared.mjs').CommandContext} context @param {string | null} sessionId
  * @returns {string[]}
  */
-const workNotesOf = (context, sessionId, terms) => {
+const workNotesOf = (context, sessionId) => {
   if (sessionId === null) return [];
-  const state = readWorkState(context.locations.sdsRoot, sessionId);
   const pending = readPendingEdits(context.locations.sdsRoot, sessionId);
   const leadCheck = pending === null ? null : leadCheckReason(pending.files);
-  return [describeWorkState(state, terms), takeAnswerNote(context.locations.sdsRoot, sessionId), leadCheck].filter((text) => text !== null);
+  return [takeAnswerNote(context.locations.sdsRoot, sessionId), leadCheck].filter((text) => text !== null);
 };
 
 /**
- * Marks the session as one in an SDS project, or takes the mark away: the display hook hides questions and
- * presentations from the agent's text only in a marked session.
+ * Marks the session as one in an SDS project, or takes the mark away: the display hook hides presentations from the
+ * agent's text only in a marked session.
  * @param {import('./shared.mjs').CommandContext} context @param {string | null} sessionId @param {boolean} inSds
  */
 const markSession = (context, sessionId, inSds) => {
@@ -67,7 +65,7 @@ const markSession = (context, sessionId, inSds) => {
 
 /**
  * Hook mode on every message of the owner: marks the session as one in an SDS project or not (display-hook.mjs), and
- * puts the rule on writing to the owner, the order of work on a task with where the work stands, the SDS lines the
+ * puts the rule on writing to the owner, the rule on polls, the notes on the agent's previous answer, the SDS lines the
  * message is about, and the task scope rule when the message asks to analyse, present or estimate a task into the
  * agent's context.
  * Silent when there is no SDS; its own failure never blocks the message.
@@ -85,13 +83,13 @@ export const runPromptContext = (context) => {
     markSession(context, sessionId, sdsDir !== null);
     if (sdsDir === null) return succeed('');
     const terms = readTerms(context.locations.registryPath);
-    const workNotes = workNotesOf(context, sessionId, terms);
+    const workNotes = workNotesOf(context, sessionId);
     const lines = searchSds({ sdsDir, prompt });
     const withScopeRule = isTaskAnalysis(prompt);
     const ownerTextRule = readOwnerTextRule(context.scriptPath);
-    const workOrderRule = readWorkOrderRule(context.scriptPath, terms);
-    const isSilent = lines.length === 0 && !withScopeRule && ownerTextRule === null && workOrderRule === null && workNotes.length === 0;
-    return succeed(isSilent ? '' : JSON.stringify(renderContext({ sdsDir, lines, withScopeRule, ownerTextRule, workOrderRule, workNotes })));
+    const pollRule = readPollRule(context.scriptPath, terms);
+    const isSilent = lines.length === 0 && !withScopeRule && ownerTextRule === null && pollRule === null && workNotes.length === 0;
+    return succeed(isSilent ? '' : JSON.stringify(renderContext({ sdsDir, lines, withScopeRule, ownerTextRule, pollRule, workNotes })));
   } catch {
     return succeed('');
   }

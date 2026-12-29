@@ -1,27 +1,16 @@
 import { loadRegistry } from './registry.mjs';
 
 /**
- * The plugin's language, one per machine, kept as `language` in registry.json: the questions and buttons of the polls
- * the plugin shows the owner («Take it?», «Start»), the section names of a presentation and the label of a review
- * finding's task line. The rules and every hint and refusal of the hooks take their words from here. The owner never
- * types a word the plugin waits for: he presses a button, and the plugin knows every button of every language.
+ * The plugin's language, one per machine, kept as `language` in registry.json: the closing question of a presentation
+ * poll («What do we do?»), the «Leave as is» button of a review finding, the section names of a presentation and the
+ * label of a review finding's task line. The rules and every hint of the hooks take their words from here.
  */
 
 export const DEFAULT_LANGUAGE = 'en';
 
 /**
  * @typedef {object} Terms
- * @property {string} takeQuestion the closing line of a task presentation
- * @property {string} takeOption the button that takes a presented task
- * @property {string} takeDescription
- * @property {string} skipOption the button that leaves a presented task
- * @property {string} skipDescription
- * @property {string} startQuestion the question before code
- * @property {string} startOption the button that starts the work
- * @property {string} startDescription
- * @property {string} stopOption the button that keeps the work waiting
- * @property {string} stopDescription
- * @property {string} findingQuestion the closing line of a review finding
+ * @property {string} choiceQuestion the closing line of a task presentation and of a review finding
  * @property {string} leaveOption the button that leaves a review finding as it is
  * @property {string} leaveDescription
  * @property {string} task the label of a review finding's line about its task
@@ -30,23 +19,13 @@ export const DEFAULT_LANGUAGE = 'en';
  * @property {string} gives the second section for a feature
  * @property {string} how
  * @property {string} keptPollsNotice the line the owner sees when polls the plugin could not read keep coming
- * @property {string} hiddenNotice the line the owner sees when the agent did not turn hidden text into a poll
+ * @property {string} hiddenNotice the line the owner sees when the agent did not turn a presentation in text into a poll
  */
 
 /** @type {Record<'en' | 'uk' | 'ru', Terms>} */
 export const TERMS = {
   en: {
-    takeQuestion: 'Take it?',
-    takeOption: 'Take it',
-    takeDescription: 'The task is taken: next come questions about it and the estimate.',
-    skipOption: 'Skip it',
-    skipDescription: 'The task is not taken; nothing changes.',
-    startQuestion: 'Start?',
-    startOption: 'Start',
-    startDescription: 'The agent starts the work as estimated above.',
-    stopOption: "Don't start",
-    stopDescription: 'The agent changes nothing and waits.',
-    findingQuestion: 'What do we do?',
+    choiceQuestion: 'What do we do?',
     leaveOption: 'Leave as is',
     leaveDescription: 'Nothing changes; the finding stays as it is.',
     task: 'Task',
@@ -55,20 +34,10 @@ export const TERMS = {
     gives: 'What it gives',
     how: 'How to do it',
     keptPollsNotice: 'SDS: the agent asked several times in a row outside the SDS format; the plugin did not show those questions.',
-    hiddenNotice: 'SDS: the agent did not turn a hidden question or presentation into a poll; that part of its answer is not shown.',
+    hiddenNotice: 'SDS: the agent did not turn a presentation in its text into a poll; that part of its answer is not shown.',
   },
   uk: {
-    takeQuestion: 'Беремо?',
-    takeOption: 'Беремо',
-    takeDescription: 'Задача береться в роботу: далі питання щодо неї та оцінка.',
-    skipOption: 'Не беремо',
-    skipDescription: 'Задачу не беремо, нічого не змінюється.',
-    startQuestion: 'Починати?',
-    startOption: 'Починати',
-    startDescription: 'Агент починає роботу за оцінкою вище.',
-    stopOption: 'Не починати',
-    stopDescription: 'Агент нічого не змінює і чекає.',
-    findingQuestion: 'Що робимо?',
+    choiceQuestion: 'Що робимо?',
     leaveOption: 'Залишити як є',
     leaveDescription: 'Нічого не змінюємо, знахідка лишається як є.',
     task: 'Задача',
@@ -77,20 +46,10 @@ export const TERMS = {
     gives: 'Що дає',
     how: 'Як зробити',
     keptPollsNotice: 'SDS: агент кілька разів поспіль поставив питання не у форматі SDS; плагін ці питання не показав.',
-    hiddenNotice: 'SDS: агент не переніс приховане питання чи презентацію в опитування; цю частину відповіді не показано.',
+    hiddenNotice: 'SDS: агент не переніс презентацію з тексту в опитування; цю частину відповіді не показано.',
   },
   ru: {
-    takeQuestion: 'Берём?',
-    takeOption: 'Берём',
-    takeDescription: 'Задача берётся в работу: дальше вопросы по ней и оценка.',
-    skipOption: 'Не берём',
-    skipDescription: 'Задачу не берём, ничего не меняется.',
-    startQuestion: 'Начинать?',
-    startOption: 'Начинать',
-    startDescription: 'Агент начинает работу по оценке выше.',
-    stopOption: 'Не начинать',
-    stopDescription: 'Агент ничего не меняет и ждёт.',
-    findingQuestion: 'Что делаем?',
+    choiceQuestion: 'Что делаем?',
     leaveOption: 'Оставить как есть',
     leaveDescription: 'Ничего не меняем, находка остаётся как есть.',
     task: 'Задача',
@@ -99,7 +58,7 @@ export const TERMS = {
     gives: 'Что даёт',
     how: 'Как сделать',
     keptPollsNotice: 'SDS: агент несколько раз подряд задал вопрос не в формате SDS; плагин эти вопросы не показал.',
-    hiddenNotice: 'SDS: агент не перенёс скрытый вопрос или презентацию в опрос; эта часть ответа не показана.',
+    hiddenNotice: 'SDS: агент не перенёс презентацию из текста в опрос; эта часть ответа не показана.',
   },
 };
 
@@ -124,6 +83,6 @@ export const readTerms = (registryPath) => TERMS[readChosenLanguage(registryPath
 
 const PLACEHOLDER = /\{\{(\w+)\}\}/gu;
 
-/** A template with `{{takeQuestion}}`, `{{startOption}}` and the other keys of Terms filled in; an unknown key stays as it is. @param {string} template @param {Terms} terms */
+/** A template with `{{choiceQuestion}}`, `{{leaveOption}}` and the other keys of Terms filled in; an unknown key stays as it is. @param {string} template @param {Terms} terms */
 export const fillTerms = (template, terms) =>
   template.replace(PLACEHOLDER, (whole, key) => (Object.hasOwn(terms, key) ? terms[/** @type {keyof Terms} */ (key)] : whole));

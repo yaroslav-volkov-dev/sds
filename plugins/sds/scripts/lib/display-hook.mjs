@@ -6,7 +6,7 @@ import { sdsMarkOf, sessionFileOf } from './session-files.mjs';
 
 /**
  * The MessageDisplay hook: in a session the prompt hook marked as an SDS project, every batch of the agent's text is
- * shown without its questions and presentations (hidden-text.mjs). Outside SDS it prints nothing and Claude Code shows
+ * shown without its presentations (hidden-text.mjs). Outside SDS it prints nothing and Claude Code shows
  * the text as it is. Once the session is known to be in SDS, its own failure hides the batch: the owner never sees what
  * the plugin could not check. Batches of a message are read in their order under a lock, whatever order their hooks
  * run in; the state of a message is removed after its last batch.
@@ -30,8 +30,6 @@ const isDisplayState = (data) =>
   typeof data.messageId === 'string' &&
   'nextIndex' in data &&
   typeof data.nextIndex === 'number' &&
-  'paragraph' in data &&
-  Array.isArray(data.paragraph) &&
   'held' in data &&
   Array.isArray(data.held) &&
   'sections' in data &&

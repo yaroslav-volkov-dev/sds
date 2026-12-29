@@ -116,13 +116,13 @@ export const readConstitution = (scriptPath) => readRulesFile(scriptPath, 'const
 export const readOwnerTextRule = (scriptPath) => readRulesFile(scriptPath, 'owner-text.md');
 
 /**
- * The order of work on a task, the presentation format and polls: given with every message, like the rule above, and
- * with every poll the plugin keeps from the owner. A template: its `{{takeOption}}`, `{{startQuestion}}` and other
- * terms are filled in the plugin's language.
+ * When a poll is used and its format: given with every message, like the rule above, and with every poll the plugin
+ * keeps from the owner. A template: its `{{choiceQuestion}}`, `{{leaveOption}}` and other terms are filled in the
+ * plugin's language.
  * @param {string} scriptPath @param {import('../language.mjs').Terms} terms
  */
-export const readWorkOrderRule = (scriptPath, terms) => {
-  const template = readRulesFile(scriptPath, 'work-order.md');
+export const readPollRule = (scriptPath, terms) => {
+  const template = readRulesFile(scriptPath, 'polls.md');
   return template === null ? null : fillTerms(template, terms);
 };
 
